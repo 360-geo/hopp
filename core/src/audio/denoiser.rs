@@ -15,10 +15,15 @@ use std::time::{Duration, Instant};
 use thread_priority::{set_current_thread_priority, ThreadPriority};
 
 use super::mixer::MIXER_SAMPLE_RATE;
+use super::speech_hold::SpeechHold;
 
 /// Slices with a local signal-to-noise ratio below this count as pure noise
 /// (the model's default is -10 dB, which also catches quiet speech).
 const MIN_DB_THRESH: f32 = -15.0;
+/// Slices clearer than this pass untouched; clearer than the second, only
+/// the first stage (gains per band) runs. The model's defaults are 30 and 20 dB.
+const MAX_DB_ERB_THRESH: f32 = 30.0;
+const MAX_DB_DF_THRESH: f32 = 20.0;
 const TIMING_LOG_INTERVAL: Duration = Duration::from_secs(10);
 
 /// The model, loaded once per process and shared by every call. Loading
@@ -98,6 +103,10 @@ pub struct Denoiser {
     reply_tx: mpsc::SyncSender<Vec<f32>>,
     reply_rx: mpsc::Receiver<Vec<f32>>,
     frame: Vec<f32>,
+    input: Vec<f32>,
+    /// Keeps the model from taking the edges off words.
+    hold: SpeechHold,
+    last_log: Instant,
 }
 
 impl Denoiser {
@@ -114,6 +123,9 @@ impl Denoiser {
             reply_tx,
             reply_rx,
             frame: Vec::with_capacity(FRAME_LEN),
+            input: Vec::with_capacity(FRAME_LEN),
+            hold: SpeechHold::new(FRAME_LEN),
+            last_log: Instant::now(),
         })
     }
 
@@ -127,9 +139,12 @@ impl Denoiser {
             );
             return;
         }
+        self.input.clear();
+        self.input
+            .extend(samples.iter().map(|&s| s as f32 / i16::MAX as f32));
         let mut frame = std::mem::take(&mut self.frame);
         frame.clear();
-        frame.extend(samples.iter().map(|&s| s as f32 / i16::MAX as f32));
+        frame.extend_from_slice(&self.input);
         let request = Request::Process {
             frame,
             atten_lim_db,
@@ -140,7 +155,18 @@ impl Denoiser {
             return;
         }
         match self.reply_rx.recv() {
-            Ok(denoised) => {
+            Ok(mut denoised) => {
+                self.hold.apply(&self.input, &mut denoised);
+                if self.last_log.elapsed() >= TIMING_LOG_INTERVAL {
+                    if self.hold.raised_frames > 0 {
+                        log::info!(
+                            "DeepFilterNet: kept {} slices of speech from dipping",
+                            self.hold.raised_frames
+                        );
+                        self.hold.raised_frames = 0;
+                    }
+                    self.last_log = Instant::now();
+                }
                 for (slot, &s) in samples.iter_mut().zip(&denoised) {
                     *slot = (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
                 }
@@ -154,7 +180,21 @@ impl Denoiser {
 const FRAME_LEN: usize = (MIXER_SAMPLE_RATE / 100) as usize;
 
 fn init_model() -> Result<DfTract, String> {
-    let params = RuntimeParams::default().with_thresholds(MIN_DB_THRESH, 30.0, 20.0);
+    #[allow(unused_mut)]
+    let (mut min_db, mut max_erb_db, mut max_df_db) =
+        (MIN_DB_THRESH, MAX_DB_ERB_THRESH, MAX_DB_DF_THRESH);
+    // Lets the recording tests try other thresholds: "min,erb,df" in dB.
+    #[cfg(test)]
+    if let Ok(thresholds) = std::env::var("HOPP_TEST_DFN_THRESHOLDS") {
+        let values: Vec<f32> = thresholds
+            .split(',')
+            .filter_map(|v| v.parse().ok())
+            .collect();
+        if let [min, erb, df] = values[..] {
+            (min_db, max_erb_db, max_df_db) = (min, erb, df);
+        }
+    }
+    let params = RuntimeParams::default().with_thresholds(min_db, max_erb_db, max_df_db);
     let model = DfTract::new(DfParams::default(), &params)
         .map_err(|e| format!("Failed to load DeepFilterNet: {e:#}"))?;
     if model.sr != MIXER_SAMPLE_RATE as usize || model.hop_size != FRAME_LEN {
@@ -428,6 +468,57 @@ mod tests {
                 10.0 * (noise_in / noise_out.max(1e-12)).log10()
             );
         }
+    }
+
+    /// Runs a real recording through the model alone at a few settings and
+    /// writes each result as WAV plus the per-frame input and output levels
+    /// as CSV. HOPP_TEST_RECORDING_WAV=... HOPP_TEST_OUT_DIR=... cargo test -- --ignored
+    #[test]
+    #[ignore]
+    fn denoise_a_recording() {
+        let _engine = lock_engine();
+        let wav = std::fs::read(
+            std::env::var("HOPP_TEST_RECORDING_WAV").expect("HOPP_TEST_RECORDING_WAV"),
+        )
+        .unwrap();
+        let out_dir = std::path::PathBuf::from(
+            std::env::var("HOPP_TEST_OUT_DIR").expect("HOPP_TEST_OUT_DIR"),
+        );
+        let data = wav.windows(4).position(|w| w == b"data").unwrap() + 8;
+        let input: Vec<Vec<i16>> = wav[data..]
+            .chunks_exact(2)
+            .map(|b| i16::from_le_bytes([b[0], b[1]]))
+            .collect::<Vec<_>>()
+            .chunks_exact(FRAME_LEN)
+            .map(<[i16]>::to_vec)
+            .collect();
+        std::fs::create_dir_all(&out_dir).unwrap();
+        let frame_db = |frame: &[i16]| {
+            let e: f64 =
+                frame.iter().map(|&s| (s as f64).powi(2)).sum::<f64>() / frame.len() as f64;
+            10.0 * (e / (i16::MAX as f64).powi(2)).max(1e-12).log10()
+        };
+        let mut csv = String::from("frame,input");
+        let mut columns = Vec::new();
+        for (name, atten_lim_db) in [("dfn_standard", 20.0), ("dfn_high", 40.0)] {
+            let mut denoiser = Denoiser::new().expect("model loads");
+            let mut output = input.clone();
+            for frame in &mut output {
+                denoiser.process(frame, atten_lim_db);
+            }
+            write_wav(&out_dir.join(format!("{name}.wav")), &output);
+            csv.push_str(&format!(",{name}"));
+            columns.push(output);
+        }
+        csv.push('\n');
+        for (i, frame) in input.iter().enumerate() {
+            csv.push_str(&format!("{i},{:.1}", frame_db(frame)));
+            for column in &columns {
+                csv.push_str(&format!(",{:.1}", frame_db(&column[i])));
+            }
+            csv.push('\n');
+        }
+        std::fs::write(out_dir.join("levels.csv"), csv).unwrap();
     }
 
     fn write_wav(path: &std::path::Path, frames: &[Vec<i16>]) {
