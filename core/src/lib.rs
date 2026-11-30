@@ -2,6 +2,7 @@ pub mod audio {
     pub mod auto_volume;
     pub mod capturer;
     pub mod core_audio;
+    pub mod denoiser;
     pub mod device_monitor;
     pub mod input_volume;
     pub mod mixer;
@@ -419,7 +420,8 @@ pub struct Application<'a> {
     window_manager: Option<window_manager::WindowManager<'a>>,
     audio_capturer: audio::capturer::Capturer,
     audio_player: audio::player::Player,
-    noise_cancellation_enabled: Arc<AtomicBool>,
+    /// `NoiseSuppressionLevel` as a number, read by the mic thread so the level can change mid-call.
+    noise_suppression: Arc<std::sync::atomic::AtomicU8>,
     /// Turning the camera on first shows a private preview (Settings > Webcam).
     webcam_preview_enabled: bool,
     /// Share the system audio with viewers when using headphones (Settings > Screen Share).
@@ -486,6 +488,8 @@ impl<'a> Application<'a> {
         event_loop_proxy: EventLoopProxy<UserEvent>,
         hang_protection_counter: Arc<AtomicU64>,
     ) -> Result<Self, ApplicationError> {
+        // Load the noise suppression model now, so the first call doesn't wait for it.
+        audio::denoiser::preload();
         let screencapturer = Arc::new(Mutex::new(Capturer::new(event_loop_proxy.clone())));
 
         let audio_player = audio::player::Player::new(event_loop_proxy.clone());
@@ -520,7 +524,9 @@ impl<'a> Application<'a> {
             window_manager: None,
             audio_capturer,
             audio_player,
-            noise_cancellation_enabled: Arc::new(AtomicBool::new(true)),
+            noise_suppression: Arc::new(std::sync::atomic::AtomicU8::new(
+                socket_lib::NoiseSuppressionLevel::default().to_u8(),
+            )),
             webcam_preview_enabled: true,
             share_system_audio: false,
             transcription: None,
@@ -1616,7 +1622,7 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                         sample_rate,
                         sample_rx,
                         audio_processor: processor,
-                        noise_cancellation_enabled: self.noise_cancellation_enabled.clone(),
+                        noise_suppression: self.noise_suppression.clone(),
                         start_mic_on_call,
                         start_camera_on_call,
                     }) {
@@ -2294,10 +2300,10 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                     room_service.unmute_audio_track();
                 }
             }
-            UserEvent::SetNoiseCancellation(enabled) => {
-                log::info!("user_event: SetNoiseCancellation({enabled})");
-                self.noise_cancellation_enabled
-                    .store(enabled, std::sync::atomic::Ordering::Relaxed);
+            UserEvent::SetNoiseSuppression(level) => {
+                log::info!("user_event: SetNoiseSuppression({level:?})");
+                self.noise_suppression
+                    .store(level.to_u8(), std::sync::atomic::Ordering::Relaxed);
             }
             UserEvent::SetScreenShareResolution(resolution) => {
                 log::info!("user_event: SetScreenShareResolution({resolution:?})");
@@ -3520,7 +3526,7 @@ pub enum UserEvent {
     AdjustMicVolume(f32),
     DefaultInputDeviceChanged,
     AudioCaptureError,
-    SetNoiseCancellation(bool),
+    SetNoiseSuppression(socket_lib::NoiseSuppressionLevel),
     SetScreenShareResolution(ScreenShareResolution),
     SetScreenSharePickerMode(ScreenSharePickerMode),
     SetTelemetryEnabled(bool),
@@ -3677,9 +3683,7 @@ impl RenderEventLoop {
                     Message::CloseScreenShareWindow => UserEvent::CloseScreenShareWindow,
                     Message::OpenStatsWindow => UserEvent::OpenStatsWindow,
                     Message::BringWindowsToFront => UserEvent::BringWindowsToFront,
-                    Message::SetNoiseCancellation(enabled) => {
-                        UserEvent::SetNoiseCancellation(enabled)
-                    }
+                    Message::SetNoiseSuppression(level) => UserEvent::SetNoiseSuppression(level),
                     Message::SetScreenShareResolution(resolution) => {
                         UserEvent::SetScreenShareResolution(resolution)
                     }

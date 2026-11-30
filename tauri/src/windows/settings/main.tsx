@@ -15,6 +15,7 @@ import {
   type InstalledApplication,
   type ScreenSharePickerMode,
   type ScreenShareResolution,
+  type NoiseSuppressionLevel,
   type TranscriptionModelProgress,
   type UserSettings,
 } from "@/core_payloads";
@@ -142,6 +143,12 @@ function ToggleRow({
 
 const rowButtonClassName =
   "h-7 min-w-[96px] rounded-md bg-gray-100 px-3 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-200 disabled:opacity-60 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-600";
+
+const noiseSuppressionItems = [
+  { id: "Off", title: "Off" },
+  { id: "Standard", title: "Standard" },
+  { id: "High", title: "High" },
+] satisfies Array<{ id: NoiseSuppressionLevel; title: string }>;
 
 const transcriptionLanguageItems = [
   { id: "auto", title: "Detect automatically" },
@@ -931,11 +938,14 @@ function SettingsWindow() {
                     typedInvoke("set_auto_mic_volume", { enabled: v }).then(() => refetchSettings());
                   }}
                 />
-                <ToggleRow
+                <SelectRow
+                  id="noise-suppression"
                   title="Suppress my background noise"
-                  checked={settings.noise_cancellation_enabled}
-                  onCheckedChange={(v) => {
-                    typedInvoke("set_noise_cancellation", { enabled: v }).then(() => refetchSettings());
+                  description="Typing, fans and voices in the room. High removes the most; Standard keeps a trace of the room."
+                  value={settings.noise_suppression ?? "Standard"}
+                  items={noiseSuppressionItems}
+                  onValueChange={(level) => {
+                    typedInvoke("set_noise_suppression", { level }).then(() => refetchSettings());
                   }}
                 />
               </SettingsGroup>

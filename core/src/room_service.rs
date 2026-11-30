@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -147,7 +146,8 @@ pub struct CreateRoomParams {
     pub sample_rate: u32,
     pub sample_rx: mpsc::UnboundedReceiver<Vec<i16>>,
     pub audio_processor: SharedProcessor,
-    pub noise_cancellation_enabled: Arc<AtomicBool>,
+    /// `NoiseSuppressionLevel` as a number, read by the mic thread.
+    pub noise_suppression: Arc<std::sync::atomic::AtomicU8>,
     pub start_mic_on_call: bool,
     pub start_camera_on_call: bool,
 }
@@ -1000,7 +1000,7 @@ async fn room_service_commands(
                 sample_rate,
                 sample_rx,
                 audio_processor,
-                noise_cancellation_enabled,
+                noise_suppression,
                 start_mic_on_call,
                 start_camera_on_call,
             }) => {
@@ -1036,7 +1036,7 @@ async fn room_service_commands(
                         sample_rx,
                         audio_processor,
                         &audio_handle,
-                        noise_cancellation_enabled,
+                        noise_suppression,
                     )
                     .await
                     .map_err(|e| e.to_string())?;

@@ -28,6 +28,36 @@ pub enum ScreenShareResolution {
     P4K,
 }
 
+/// How strongly background noise is removed from the microphone.
+#[derive(Debug, Default, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+pub enum NoiseSuppressionLevel {
+    Off,
+    /// Removes most background noise, leaving a trace so speech never drops out.
+    #[default]
+    Standard,
+    /// Removes nearly all background noise.
+    High,
+}
+
+impl NoiseSuppressionLevel {
+    /// For keeping the level in an `AtomicU8` the audio thread reads.
+    pub fn to_u8(self) -> u8 {
+        match self {
+            NoiseSuppressionLevel::Off => 0,
+            NoiseSuppressionLevel::Standard => 1,
+            NoiseSuppressionLevel::High => 2,
+        }
+    }
+
+    pub fn from_u8(value: u8) -> Self {
+        match value {
+            0 => NoiseSuppressionLevel::Off,
+            2 => NoiseSuppressionLevel::High,
+            _ => NoiseSuppressionLevel::Standard,
+        }
+    }
+}
+
 #[derive(Debug, Default, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 pub enum ScreenSharePickerMode {
     #[default]
@@ -300,7 +330,7 @@ pub enum Message {
     /// (core → Hopp), which shows the Dock icon only while it's open.
     ScreenShareWindowShown(bool),
     ExitRequested,
-    SetNoiseCancellation(bool),
+    SetNoiseSuppression(NoiseSuppressionLevel),
     SetScreenShareResolution(ScreenShareResolution),
     SetScreenSharePickerMode(ScreenSharePickerMode),
     SetAppVeilBundleIds(Vec<String>),

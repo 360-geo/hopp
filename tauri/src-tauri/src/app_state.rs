@@ -1,6 +1,8 @@
 use crate::application_catalog::NOTIFICATION_CENTER_BUNDLE_ID;
 use serde::{Deserialize, Serialize};
-pub use socket_lib::{ScreenSharePickerMode, ScreenShareResolution, StoredMode};
+pub use socket_lib::{
+    NoiseSuppressionLevel, ScreenSharePickerMode, ScreenShareResolution, StoredMode,
+};
 use std::collections::HashSet;
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
@@ -59,8 +61,13 @@ pub struct UserSettings {
     pub use_last_used_mic: bool,
     #[serde(default = "default_true")]
     pub remote_control_enabled: bool,
+    /// The on/off switch from before noise suppression had levels; read only
+    /// to pick the level for existing settings. See `noise_suppression_level`.
     #[serde(default = "default_noise_cancellation_enabled")]
     pub noise_cancellation_enabled: bool,
+    /// How strongly background noise is removed from the microphone.
+    #[serde(default)]
+    pub noise_suppression: Option<NoiseSuppressionLevel>,
     #[serde(default = "default_screen_share_resolution")]
     pub screen_share_resolution: ScreenShareResolution,
     #[serde(default)]
@@ -122,6 +129,7 @@ impl Default for UserSettings {
             use_last_used_mic: false,
             remote_control_enabled: true,
             noise_cancellation_enabled: true,
+            noise_suppression: None,
             screen_share_resolution: ScreenShareResolution::P4K,
             screen_share_picker_mode: ScreenSharePickerMode::Screen,
             hopp_server_url: None,
@@ -184,6 +192,17 @@ const DEFAULT_SHORTCUT_END_CALL: &str = "Cmd+Shift+W";
 const DEFAULT_SHORTCUT_END_CALL: &str = "Alt+Q";
 
 impl UserSettings {
+    /// The noise suppression level, for settings saved before there were
+    /// levels too: on became Standard.
+    pub fn noise_suppression_level(&self) -> NoiseSuppressionLevel {
+        self.noise_suppression
+            .unwrap_or(if self.noise_cancellation_enabled {
+                NoiseSuppressionLevel::Standard
+            } else {
+                NoiseSuppressionLevel::Off
+            })
+    }
+
     /// True when calls should start on, and keep following, the system default input.
     pub fn follows_system_default_mic(&self) -> bool {
         self.default_mic.is_none() && !self.use_last_used_mic

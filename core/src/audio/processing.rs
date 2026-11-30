@@ -1,24 +1,24 @@
 use livekit::webrtc::native::apm::AudioProcessingModule;
+use socket_lib::NoiseSuppressionLevel;
 
+use super::denoiser::Denoiser;
 use super::mixer::{MIXER_NUM_CHANNELS, MIXER_SAMPLE_RATE};
 
 /// Starting point for echo cancellation's estimate of the delay between the
 /// speakers playing audio and the mic picking it up.
 const STREAM_DELAY_MS: i32 = 50;
 
-/// Microphone processing in WebRTC's own order: echo cancellation, then noise
-/// suppression, then automatic gain.
-///
-/// The order matters for loudness: gain control caps its gain so the noise
-/// floor stays low, so measuring un-suppressed noise holds speech down.
-/// LiveKit's wrapper fixes the settings when an APM is created, so there is one
-/// APM with noise suppression and one without. Both get the speaker signal to
-/// keep echo cancellation warm, and the noise-cancellation setting picks one
-/// per frame, so it can change mid-call.
+/// How much noise each level removes at most, in dB. A cap keeps a little of
+/// the original sound, so speech the model mistakes for noise gets quieter
+/// instead of dropping out.
+const STANDARD_ATTEN_LIM_DB: f32 = 20.0;
+const HIGH_ATTEN_LIM_DB: f32 = 40.0;
+
+/// Echo cancellation for the microphone, shared with the speaker output, which
+/// feeds it what's played. Kept apart from the rest of the processing so the
+/// output callback never waits on noise suppression.
 pub struct CaptureProcessing {
-    with_noise_suppression: AudioProcessingModule,
-    without_noise_suppression: AudioProcessingModule,
-    reverse_scratch: Vec<i16>,
+    echo: AudioProcessingModule,
 }
 
 impl Default for CaptureProcessing {
@@ -29,44 +29,94 @@ impl Default for CaptureProcessing {
 
 impl CaptureProcessing {
     pub fn new() -> Self {
-        let mut with_noise_suppression = AudioProcessingModule::new(true, true, false, true);
-        let mut without_noise_suppression = AudioProcessingModule::new(true, true, false, false);
-        for apm in [&mut with_noise_suppression, &mut without_noise_suppression] {
-            if let Err(e) = apm.set_stream_delay_ms(STREAM_DELAY_MS) {
-                log::warn!("CaptureProcessing: failed to set stream delay: {e:?}");
-            }
+        let mut echo = AudioProcessingModule::new(true, false, false, false);
+        if let Err(e) = echo.set_stream_delay_ms(STREAM_DELAY_MS) {
+            log::warn!("CaptureProcessing: failed to set stream delay: {e:?}");
         }
-        Self {
-            with_noise_suppression,
-            without_noise_suppression,
-            reverse_scratch: Vec::new(),
-        }
+        Self { echo }
     }
 
     /// Feeds one 10 ms mono frame of what the speakers play, for echo cancellation.
     pub fn process_reverse(&mut self, played: &[i16]) {
-        for apm in [
-            &mut self.with_noise_suppression,
-            &mut self.without_noise_suppression,
-        ] {
-            self.reverse_scratch.clear();
-            self.reverse_scratch.extend_from_slice(played);
-            let _ = apm.process_reverse_stream(
-                &mut self.reverse_scratch,
-                MIXER_SAMPLE_RATE as i32,
-                MIXER_NUM_CHANNELS as i32,
-            );
+        let mut played = played.to_vec();
+        let _ = self.echo.process_reverse_stream(
+            &mut played,
+            MIXER_SAMPLE_RATE as i32,
+            MIXER_NUM_CHANNELS as i32,
+        );
+    }
+
+    /// Removes the speakers' sound from one 10 ms mono mic frame, in place.
+    pub fn cancel_echo(&mut self, frame: &mut [i16]) {
+        let _ =
+            self.echo
+                .process_stream(frame, MIXER_SAMPLE_RATE as i32, MIXER_NUM_CHANNELS as i32);
+    }
+}
+
+/// The rest of the microphone processing, after echo cancellation, in
+/// WebRTC's order: noise suppression, then automatic gain. Gain control caps
+/// its gain so the noise floor stays low, so it has to measure the cleaned-up
+/// signal or it holds speech down.
+///
+/// Noise suppression is DeepFilterNet (`Standard` and `High` differ in how
+/// much noise they may remove), or WebRTC's own suppressor if the model
+/// couldn't load. The level can change mid-call.
+pub struct CaptureCleanup {
+    denoiser: Option<Denoiser>,
+    fallback_noise_suppression: AudioProcessingModule,
+    gain: AudioProcessingModule,
+}
+
+impl Default for CaptureCleanup {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CaptureCleanup {
+    pub fn new() -> Self {
+        let denoiser = match Denoiser::new() {
+            Ok(denoiser) => Some(denoiser),
+            Err(e) => {
+                log::error!("DeepFilterNet unavailable, using WebRTC noise suppression: {e}");
+                None
+            }
+        };
+        Self::with_denoiser(denoiser)
+    }
+
+    fn with_denoiser(denoiser: Option<Denoiser>) -> Self {
+        Self {
+            denoiser,
+            fallback_noise_suppression: AudioProcessingModule::new(false, false, false, true),
+            gain: AudioProcessingModule::new(false, true, false, false),
         }
     }
 
-    /// Processes one 10 ms mono mic frame at `MIXER_SAMPLE_RATE` in place.
-    pub fn process_capture(&mut self, frame: &mut [i16], suppress_noise: bool) {
-        let apm = if suppress_noise {
-            &mut self.with_noise_suppression
-        } else {
-            &mut self.without_noise_suppression
+    /// Processes one 10 ms mono frame at `MIXER_SAMPLE_RATE`, after echo
+    /// cancellation, in place.
+    pub fn process(&mut self, frame: &mut [i16], level: NoiseSuppressionLevel) {
+        let atten_lim_db = match level {
+            NoiseSuppressionLevel::Off => None,
+            NoiseSuppressionLevel::Standard => Some(STANDARD_ATTEN_LIM_DB),
+            NoiseSuppressionLevel::High => Some(HIGH_ATTEN_LIM_DB),
         };
-        let _ = apm.process_stream(frame, MIXER_SAMPLE_RATE as i32, MIXER_NUM_CHANNELS as i32);
+        if let Some(atten_lim_db) = atten_lim_db {
+            match self.denoiser.as_mut() {
+                Some(denoiser) => denoiser.process(frame, atten_lim_db),
+                None => {
+                    let _ = self.fallback_noise_suppression.process_stream(
+                        frame,
+                        MIXER_SAMPLE_RATE as i32,
+                        MIXER_NUM_CHANNELS as i32,
+                    );
+                }
+            }
+        }
+        let _ =
+            self.gain
+                .process_stream(frame, MIXER_SAMPLE_RATE as i32, MIXER_NUM_CHANNELS as i32);
     }
 }
 
@@ -142,12 +192,14 @@ mod tests {
     #[test]
     fn noise_suppression_lets_gain_control_lift_quiet_speech() {
         let (input, voiced) = quiet_voice_in_noise(1000);
-        let mut processing = CaptureProcessing::new();
+        // WebRTC's suppressor, deterministic; DeepFilterNet has its own tests.
+        let mut with_suppression = CaptureCleanup::with_denoiser(None);
+        let mut without = CaptureCleanup::with_denoiser(None);
         let mut suppressed = input.clone();
         let mut plain = input;
         for (suppressed, plain) in suppressed.iter_mut().zip(plain.iter_mut()) {
-            processing.process_capture(suppressed, true);
-            processing.process_capture(plain, false);
+            with_suppression.process(suppressed, NoiseSuppressionLevel::Standard);
+            without.process(plain, NoiseSuppressionLevel::Off);
         }
 
         let (speech_on, pause_on) = speech_and_pause_dbfs(&suppressed, &voiced);

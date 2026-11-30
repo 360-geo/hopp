@@ -4,8 +4,8 @@
 use hopp::sounds::{self, SoundConfig};
 use log::LevelFilter;
 use socket_lib::{
-    AudioCaptureMessage, AudioDevice, CameraDevice, DrawingEnabled, Message, ScreenSharePickerMode,
-    ScreenShareResolution, SentryMetadata,
+    AudioCaptureMessage, AudioDevice, CameraDevice, DrawingEnabled, Message, NoiseSuppressionLevel,
+    ScreenSharePickerMode, ScreenShareResolution, SentryMetadata,
 };
 use std::sync::mpsc as std_mpsc;
 use tauri::Manager;
@@ -728,6 +728,7 @@ fn get_user_settings(app: tauri::AppHandle) -> UserSettings {
     let data = data.lock().unwrap();
     let mut settings = data.app_state.user_settings();
     settings.resolve_shortcuts();
+    settings.noise_suppression = Some(settings.noise_suppression_level());
     settings
 }
 
@@ -932,13 +933,16 @@ fn toggle_mic(app: tauri::AppHandle) {
 }
 
 #[tauri::command(async)]
-fn set_noise_cancellation(app: tauri::AppHandle, enabled: bool) {
+fn set_noise_suppression(app: tauri::AppHandle, level: NoiseSuppressionLevel) {
+    log::info!("set_noise_suppression: {level:?}");
     let data = app.state::<Mutex<AppData>>();
     let mut data = data.lock().unwrap();
-    data.app_state
-        .update_user_setting(|settings| settings.noise_cancellation_enabled = enabled);
-    if let Err(e) = data.sender.send(Message::SetNoiseCancellation(enabled)) {
-        log::error!("set_noise_cancellation: failed to send: {e:?}");
+    data.app_state.update_user_setting(|settings| {
+        settings.noise_suppression = Some(level);
+        settings.noise_cancellation_enabled = level != NoiseSuppressionLevel::Off;
+    });
+    if let Err(e) = data.sender.send(Message::SetNoiseSuppression(level)) {
+        log::error!("set_noise_suppression: failed to send: {e:?}");
     }
 }
 
@@ -1785,9 +1789,9 @@ fn main() {
             let core_events_rx = event_socket.take_events();
 
             let app_state = AppState::new(&app_data_dir);
-            let noise_cancellation_enabled = app_state.user_settings().noise_cancellation_enabled;
-            if let Err(e) = sender.send(Message::SetNoiseCancellation(noise_cancellation_enabled)) {
-                log::error!("Failed to send initial noise_cancellation_enabled: {e:?}");
+            let noise_suppression = app_state.user_settings().noise_suppression_level();
+            if let Err(e) = sender.send(Message::SetNoiseSuppression(noise_suppression)) {
+                log::error!("Failed to send initial noise suppression level: {e:?}");
             }
             let transcription = hopp::transcription::core_settings(&app_data_dir, &app_state.user_settings());
             if let Err(e) = sender.send(Message::SetTranscription(transcription)) {
@@ -2165,7 +2169,7 @@ fn main() {
             mute_mic,
             unmute_mic,
             toggle_mic,
-            set_noise_cancellation,
+            set_noise_suppression,
             set_screen_share_resolution,
             set_screen_share_picker_mode,
             list_microphones,

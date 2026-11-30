@@ -80,6 +80,13 @@ tokio = { version = "1", features = ["full"] }
 tokio-stream = "0.1"
 dirs = "5.0.1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# DeepFilterNet3 noise suppression (48 kHz), as Tuple uses. Pinned to a `main`
+# commit: the v0.5.6 tag and the crates.io release use an older tract.
+deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", rev = "7b14b895fe7fc42cab72b4a4c1e49c982bd6404b", default-features = false, features = ["tract", "default-model"] }
+ndarray = "0.15"
+# DeepFilterNet needs tract 0.21.4: later 0.21 releases moved to ndarray 0.16.
+tract-core = "=0.21.4"
+tract-onnx = "=0.21.4"
 socket_lib = { path = "socket_lib" }
 sentry_utils = { path = "sentry_utils" }
 thiserror = "2.0.12"
@@ -97,3 +104,9 @@ cpal = "0.17.3"
 parking_lot = "0.12"
 simple-easing = "1.0"
 thread-priority = "1.1"
+
+# tract's debug-only graph check rejects DeepFilterNet3's model (duplicate node
+# names, harmless at inference time), which would disable noise suppression in
+# dev builds and tests.
+[profile.dev.package.tract-core]
+debug-assertions = false

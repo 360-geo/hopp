@@ -4,7 +4,8 @@ use livekit::webrtc::audio_frame::AudioFrame;
 use livekit::webrtc::audio_source::native::NativeAudioSource;
 use livekit::webrtc::prelude::{AudioSourceOptions, RtcAudioSource};
 use livekit::Room;
-use std::sync::atomic::{AtomicBool, Ordering};
+use socket_lib::NoiseSuppressionLevel;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::runtime::Handle as TokioHandle;
@@ -39,7 +40,7 @@ impl AudioPublisher {
         sample_rx: mpsc::UnboundedReceiver<Vec<i16>>,
         processor: SharedProcessor,
         audio_handle: &TokioHandle,
-        noise_suppression: Arc<AtomicBool>,
+        noise_suppression: Arc<AtomicU8>,
     ) -> Result<Self, String> {
         let audio_source_options = AudioSourceOptions {
             echo_cancellation: false,
@@ -120,9 +121,12 @@ async fn process_audio_samples(
     audio_source: NativeAudioSource,
     sample_rate: u32,
     processor: SharedProcessor,
-    noise_suppression: Arc<AtomicBool>,
+    noise_suppression: Arc<AtomicU8>,
     muted: Arc<AtomicBool>,
 ) {
+    // Noise suppression and gain run here, not under the processor's lock:
+    // the speaker output takes that lock, and must not wait on the model.
+    let mut cleanup = crate::audio::processing::CaptureCleanup::new();
     assert_eq!(
         sample_rate, MIXER_SAMPLE_RATE,
         "Mic capture sample rate must match APM rate"
@@ -177,9 +181,11 @@ async fn process_audio_samples(
         while buffer.len() >= samples_per_unit {
             chunk.copy_from_slice(&buffer[..samples_per_unit]);
             buffer.drain(..samples_per_unit);
-            processor
-                .lock()
-                .process_capture(&mut chunk, noise_suppression.load(Ordering::Relaxed));
+            processor.lock().cancel_echo(&mut chunk);
+            cleanup.process(
+                &mut chunk,
+                NoiseSuppressionLevel::from_u8(noise_suppression.load(Ordering::Relaxed)),
+            );
             sent_level.record(&chunk);
             if !muted.load(Ordering::Relaxed) {
                 crate::transcription::transcriber::feed_local(&chunk);
