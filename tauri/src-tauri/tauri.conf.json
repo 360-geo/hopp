@@ -27,7 +27,7 @@
     },
     "createUpdaterArtifacts": true
   },
-  "productName": "hopp",
+  "productName": "Hopp",
   "mainBinaryName": "hopp",
   "version": "1.0.33",
   "identifier": "nl.360geo.hopp",
