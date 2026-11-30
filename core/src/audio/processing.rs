@@ -189,6 +189,63 @@ mod tests {
         (level_dbfs(pick(true)), level_dbfs(pick(false)))
     }
 
+    /// Runs a real microphone recording through the processing after echo
+    /// cancellation at each level, as the other side would hear it, and writes
+    /// the results as WAV files. Needs a 48 kHz mono 16-bit WAV:
+    /// HOPP_TEST_RECORDING_WAV=... HOPP_TEST_OUT_DIR=... cargo test -- --ignored
+    #[test]
+    #[ignore]
+    fn process_a_recording() {
+        let wav = std::fs::read(
+            std::env::var("HOPP_TEST_RECORDING_WAV").expect("HOPP_TEST_RECORDING_WAV"),
+        )
+        .unwrap();
+        let out_dir = std::path::PathBuf::from(
+            std::env::var("HOPP_TEST_OUT_DIR").expect("HOPP_TEST_OUT_DIR"),
+        );
+        let data = wav.windows(4).position(|w| w == b"data").unwrap() + 8;
+        let input: Vec<Vec<i16>> = wav[data..]
+            .chunks_exact(2)
+            .map(|b| i16::from_le_bytes([b[0], b[1]]))
+            .collect::<Vec<_>>()
+            .chunks_exact(FRAME_LEN)
+            .map(<[i16]>::to_vec)
+            .collect();
+        std::fs::create_dir_all(&out_dir).unwrap();
+        for (name, level) in [
+            ("off", NoiseSuppressionLevel::Off),
+            ("standard", NoiseSuppressionLevel::Standard),
+            ("high", NoiseSuppressionLevel::High),
+        ] {
+            let mut cleanup = CaptureCleanup::new();
+            let mut output = input.clone();
+            for frame in &mut output {
+                cleanup.process(frame, level);
+            }
+            let samples: Vec<u8> = output
+                .iter()
+                .flatten()
+                .flat_map(|s| s.to_le_bytes())
+                .collect();
+            let mut file = Vec::with_capacity(44 + samples.len());
+            file.extend_from_slice(b"RIFF");
+            file.extend_from_slice(&(36 + samples.len() as u32).to_le_bytes());
+            file.extend_from_slice(b"WAVEfmt ");
+            file.extend_from_slice(&16u32.to_le_bytes());
+            file.extend_from_slice(&1u16.to_le_bytes());
+            file.extend_from_slice(&1u16.to_le_bytes());
+            file.extend_from_slice(&MIXER_SAMPLE_RATE.to_le_bytes());
+            file.extend_from_slice(&(MIXER_SAMPLE_RATE * 2).to_le_bytes());
+            file.extend_from_slice(&2u16.to_le_bytes());
+            file.extend_from_slice(&16u16.to_le_bytes());
+            file.extend_from_slice(b"data");
+            file.extend_from_slice(&(samples.len() as u32).to_le_bytes());
+            file.extend_from_slice(&samples);
+            std::fs::write(out_dir.join(format!("{name}.wav")), file).unwrap();
+            println!("{name}: {:.1} dBFS overall", level_dbfs(output.iter()));
+        }
+    }
+
     #[test]
     fn noise_suppression_lets_gain_control_lift_quiet_speech() {
         let (input, voiced) = quiet_voice_in_noise(1000);
