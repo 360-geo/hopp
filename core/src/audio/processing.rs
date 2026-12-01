@@ -1,5 +1,4 @@
 use livekit::webrtc::native::apm::AudioProcessingModule;
-use socket_lib::NoiseSuppressionLevel;
 
 use super::denoiser::Denoiser;
 use super::mixer::{MIXER_NUM_CHANNELS, MIXER_SAMPLE_RATE};
@@ -8,11 +7,10 @@ use super::mixer::{MIXER_NUM_CHANNELS, MIXER_SAMPLE_RATE};
 /// speakers playing audio and the mic picking it up.
 const STREAM_DELAY_MS: i32 = 50;
 
-/// How much noise each level removes at most, in dB. A cap keeps a little of
-/// the original sound, so speech the model mistakes for noise gets quieter
-/// instead of dropping out.
-const STANDARD_ATTEN_LIM_DB: f32 = 20.0;
-const HIGH_ATTEN_LIM_DB: f32 = 40.0;
+/// How much noise is removed at most, in dB. The cap keeps 1% of the original
+/// sound, so speech the model mistakes for noise gets quieter instead of
+/// dropping out.
+const ATTEN_LIM_DB: f32 = 40.0;
 
 /// Echo cancellation for the microphone, shared with the speaker output, which
 /// feeds it what's played. Kept apart from the rest of the processing so the
@@ -96,15 +94,10 @@ impl CaptureCleanup {
 
     /// Processes one 10 ms mono frame at `MIXER_SAMPLE_RATE`, after echo
     /// cancellation, in place.
-    pub fn process(&mut self, frame: &mut [i16], level: NoiseSuppressionLevel) {
-        let atten_lim_db = match level {
-            NoiseSuppressionLevel::Off => None,
-            NoiseSuppressionLevel::Standard => Some(STANDARD_ATTEN_LIM_DB),
-            NoiseSuppressionLevel::High => Some(HIGH_ATTEN_LIM_DB),
-        };
-        if let Some(atten_lim_db) = atten_lim_db {
+    pub fn process(&mut self, frame: &mut [i16], suppress_noise: bool) {
+        if suppress_noise {
             match self.denoiser.as_mut() {
-                Some(denoiser) => denoiser.process(frame, atten_lim_db),
+                Some(denoiser) => denoiser.process(frame, ATTEN_LIM_DB),
                 None => {
                     let _ = self.fallback_noise_suppression.process_stream(
                         frame,
@@ -212,15 +205,11 @@ mod tests {
             .map(<[i16]>::to_vec)
             .collect();
         std::fs::create_dir_all(&out_dir).unwrap();
-        for (name, level) in [
-            ("off", NoiseSuppressionLevel::Off),
-            ("standard", NoiseSuppressionLevel::Standard),
-            ("high", NoiseSuppressionLevel::High),
-        ] {
+        for (name, suppress_noise) in [("off", false), ("on", true)] {
             let mut cleanup = CaptureCleanup::new();
             let mut output = input.clone();
             for frame in &mut output {
-                cleanup.process(frame, level);
+                cleanup.process(frame, suppress_noise);
             }
             let samples: Vec<u8> = output
                 .iter()
@@ -255,8 +244,8 @@ mod tests {
         let mut suppressed = input.clone();
         let mut plain = input;
         for (suppressed, plain) in suppressed.iter_mut().zip(plain.iter_mut()) {
-            with_suppression.process(suppressed, NoiseSuppressionLevel::Standard);
-            without.process(plain, NoiseSuppressionLevel::Off);
+            with_suppression.process(suppressed, true);
+            without.process(plain, false);
         }
 
         let (speech_on, pause_on) = speech_and_pause_dbfs(&suppressed, &voiced);

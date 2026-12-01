@@ -98,8 +98,6 @@ export interface InstalledApplication {
   icon_png: number[] | null;
 }
 
-export type NoiseSuppressionLevel = "Off" | "Standard" | "High";
-
 export interface UserSettings {
   call_feedback_popup: boolean;
   show_dock_icon_in_call: boolean;
@@ -110,8 +108,6 @@ export interface UserSettings {
   use_last_used_mic: boolean;
   remote_control_enabled: boolean;
   noise_cancellation_enabled: boolean;
-  /** Always filled in by get_user_settings. */
-  noise_suppression: NoiseSuppressionLevel | null;
   screen_share_resolution: ScreenShareResolution;
   screen_share_picker_mode: ScreenSharePickerMode;
   hopp_server_url: string | null;
@@ -269,7 +265,7 @@ export interface CommandMap {
   mute_mic: { args: void; return: void };
   unmute_mic: { args: void; return: void };
   toggle_mic: { args: void; return: void };
-  set_noise_suppression: { args: { level: NoiseSuppressionLevel }; return: void };
+  set_noise_suppression: { args: { enabled: boolean }; return: void };
   set_screen_share_resolution: { args: { resolution: ScreenShareResolution }; return: void };
   set_screen_share_picker_mode: { args: { mode: ScreenSharePickerMode }; return: void };
   list_microphones: { args: void; return: AudioDevice[] };

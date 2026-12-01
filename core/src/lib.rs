@@ -420,8 +420,8 @@ pub struct Application<'a> {
     window_manager: Option<window_manager::WindowManager<'a>>,
     audio_capturer: audio::capturer::Capturer,
     audio_player: audio::player::Player,
-    /// `NoiseSuppressionLevel` as a number, read by the mic thread so the level can change mid-call.
-    noise_suppression: Arc<std::sync::atomic::AtomicU8>,
+    /// Whether noise suppression is on, read by the mic thread so it can change mid-call.
+    noise_suppression: Arc<std::sync::atomic::AtomicBool>,
     /// Turning the camera on first shows a private preview (Settings > Webcam).
     webcam_preview_enabled: bool,
     /// Share the system audio with viewers when using headphones (Settings > Screen Share).
@@ -524,9 +524,7 @@ impl<'a> Application<'a> {
             window_manager: None,
             audio_capturer,
             audio_player,
-            noise_suppression: Arc::new(std::sync::atomic::AtomicU8::new(
-                socket_lib::NoiseSuppressionLevel::default().to_u8(),
-            )),
+            noise_suppression: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             webcam_preview_enabled: true,
             share_system_audio: false,
             transcription: None,
@@ -2300,10 +2298,10 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                     room_service.unmute_audio_track();
                 }
             }
-            UserEvent::SetNoiseSuppression(level) => {
-                log::info!("user_event: SetNoiseSuppression({level:?})");
+            UserEvent::SetNoiseSuppression(enabled) => {
+                log::info!("user_event: SetNoiseSuppression({enabled})");
                 self.noise_suppression
-                    .store(level.to_u8(), std::sync::atomic::Ordering::Relaxed);
+                    .store(enabled, std::sync::atomic::Ordering::Relaxed);
             }
             UserEvent::SetScreenShareResolution(resolution) => {
                 log::info!("user_event: SetScreenShareResolution({resolution:?})");
@@ -3526,7 +3524,7 @@ pub enum UserEvent {
     AdjustMicVolume(f32),
     DefaultInputDeviceChanged,
     AudioCaptureError,
-    SetNoiseSuppression(socket_lib::NoiseSuppressionLevel),
+    SetNoiseSuppression(bool),
     SetScreenShareResolution(ScreenShareResolution),
     SetScreenSharePickerMode(ScreenSharePickerMode),
     SetTelemetryEnabled(bool),

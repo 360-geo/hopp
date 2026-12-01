@@ -146,8 +146,8 @@ pub struct CreateRoomParams {
     pub sample_rate: u32,
     pub sample_rx: mpsc::UnboundedReceiver<Vec<i16>>,
     pub audio_processor: SharedProcessor,
-    /// `NoiseSuppressionLevel` as a number, read by the mic thread.
-    pub noise_suppression: Arc<std::sync::atomic::AtomicU8>,
+    /// Whether noise suppression is on, read by the mic thread.
+    pub noise_suppression: Arc<std::sync::atomic::AtomicBool>,
     pub start_mic_on_call: bool,
     pub start_camera_on_call: bool,
 }
