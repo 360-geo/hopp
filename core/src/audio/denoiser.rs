@@ -15,15 +15,21 @@ use std::time::{Duration, Instant};
 use thread_priority::{set_current_thread_priority, ThreadPriority};
 
 use super::mixer::MIXER_SAMPLE_RATE;
-use super::speech_hold::SpeechHold;
 
 /// Slices with a local signal-to-noise ratio below this count as pure noise
 /// (the model's default is -10 dB, which also catches quiet speech).
 const MIN_DB_THRESH: f32 = -15.0;
-/// Slices clearer than this pass untouched; clearer than the second, only
-/// the first stage (gains per band) runs. The model's defaults are 30 and 20 dB.
-const MAX_DB_ERB_THRESH: f32 = 30.0;
-const MAX_DB_DF_THRESH: f32 = 20.0;
+/// Slices clearer than the first would pass untouched; clearer than the
+/// second, only the first of the model's two stages would run. The model's
+/// estimate tops out at 35 dB, so at 35 neither shortcut is ever taken, as in
+/// DeepFilterNet's own C API and in Tuple.
+///
+/// The crate's defaults (30 and 20 dB) must not be used: without its second
+/// stage the model turns speech down by about 11 dB, and it skips that stage
+/// exactly on the clearest, loudest 10-60 ms of a syllable, which sounds like
+/// the top of the word is cut off.
+const MAX_DB_ERB_THRESH: f32 = 35.0;
+const MAX_DB_DF_THRESH: f32 = 35.0;
 const TIMING_LOG_INTERVAL: Duration = Duration::from_secs(10);
 
 /// The model, loaded once per process and shared by every call. Loading
@@ -103,10 +109,6 @@ pub struct Denoiser {
     reply_tx: mpsc::SyncSender<Vec<f32>>,
     reply_rx: mpsc::Receiver<Vec<f32>>,
     frame: Vec<f32>,
-    input: Vec<f32>,
-    /// Keeps the model from taking the edges off words.
-    hold: SpeechHold,
-    last_log: Instant,
 }
 
 impl Denoiser {
@@ -123,9 +125,6 @@ impl Denoiser {
             reply_tx,
             reply_rx,
             frame: Vec::with_capacity(FRAME_LEN),
-            input: Vec::with_capacity(FRAME_LEN),
-            hold: SpeechHold::new(FRAME_LEN),
-            last_log: Instant::now(),
         })
     }
 
@@ -139,12 +138,9 @@ impl Denoiser {
             );
             return;
         }
-        self.input.clear();
-        self.input
-            .extend(samples.iter().map(|&s| s as f32 / i16::MAX as f32));
         let mut frame = std::mem::take(&mut self.frame);
         frame.clear();
-        frame.extend_from_slice(&self.input);
+        frame.extend(samples.iter().map(|&s| s as f32 / i16::MAX as f32));
         let request = Request::Process {
             frame,
             atten_lim_db,
@@ -155,18 +151,7 @@ impl Denoiser {
             return;
         }
         match self.reply_rx.recv() {
-            Ok(mut denoised) => {
-                self.hold.apply(&self.input, &mut denoised);
-                if self.last_log.elapsed() >= TIMING_LOG_INTERVAL {
-                    if self.hold.raised_frames > 0 {
-                        log::info!(
-                            "DeepFilterNet: kept {} slices of speech from dipping",
-                            self.hold.raised_frames
-                        );
-                        self.hold.raised_frames = 0;
-                    }
-                    self.last_log = Instant::now();
-                }
+            Ok(denoised) => {
                 for (slot, &s) in samples.iter_mut().zip(&denoised) {
                     *slot = (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
                 }
@@ -374,6 +359,20 @@ mod tests {
         );
     }
 
+    /// Skipping a stage on clear speech turns it down by about 11 dB.
+    #[test]
+    fn runs_both_stages_however_clear_the_speech() {
+        let model = init_model().expect("model loads");
+        // The model's local SNR estimate ranges from -15 to 35 dB.
+        for lsnr_db in [-14.9, 0.0, 20.1, 30.1, 34.9] {
+            assert_eq!(
+                model.apply_stages(lsnr_db),
+                (true, false, true),
+                "a stage is skipped at a local SNR of {lsnr_db} dB"
+            );
+        }
+    }
+
     /// Speech with typing and room noise, through each level: counts speech
     /// slices that drop out and how much noise is removed, and writes the
     /// results as WAV files to listen to. Needs a 48 kHz mono 16-bit WAV of
@@ -519,6 +518,65 @@ mod tests {
             csv.push('\n');
         }
         std::fs::write(out_dir.join("levels.csv"), csv).unwrap();
+    }
+
+    /// Diagnostics for clicks: runs a recording through the bare model (its own
+    /// instance, thresholds from HOPP_TEST_DFN_THRESHOLDS) at each level and
+    /// writes the output and the model's local SNR estimate per frame.
+    /// HOPP_TEST_RECORDING_WAV=... HOPP_TEST_OUT_DIR=... cargo test -- --ignored
+    #[test]
+    #[ignore]
+    fn click_diagnostics() {
+        let wav = std::fs::read(
+            std::env::var("HOPP_TEST_RECORDING_WAV").expect("HOPP_TEST_RECORDING_WAV"),
+        )
+        .unwrap();
+        let out_dir = std::path::PathBuf::from(
+            std::env::var("HOPP_TEST_OUT_DIR").expect("HOPP_TEST_OUT_DIR"),
+        );
+        let data = wav.windows(4).position(|w| w == b"data").unwrap() + 8;
+        let input: Vec<Vec<i16>> = wav[data..]
+            .chunks_exact(2)
+            .map(|b| i16::from_le_bytes([b[0], b[1]]))
+            .collect::<Vec<_>>()
+            .chunks_exact(FRAME_LEN)
+            .map(<[i16]>::to_vec)
+            .collect();
+        std::fs::create_dir_all(&out_dir).unwrap();
+        let to_i16 = |frame: &[f32]| -> Vec<i16> {
+            frame
+                .iter()
+                .map(|s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
+                .collect()
+        };
+        let pristine = init_model().expect("model loads");
+        for (name, atten_lim_db) in [("standard", 20.0), ("high", 40.0), ("unlimited", 100.0)] {
+            let mut model = pristine.clone();
+            model.set_atten_lim(atten_lim_db);
+            let mut raw = Vec::new();
+            let mut csv = String::from("frame,lsnr\n");
+            let mut enhanced = vec![0f32; FRAME_LEN];
+            let mut total = Duration::ZERO;
+            for (i, frame) in input.iter().enumerate() {
+                let noisy: Vec<f32> = frame.iter().map(|&s| s as f32 / i16::MAX as f32).collect();
+                let started = Instant::now();
+                let lsnr = model
+                    .process(
+                        ArrayView2::from_shape((1, FRAME_LEN), &noisy).unwrap(),
+                        ArrayViewMut2::from_shape((1, FRAME_LEN), &mut enhanced).unwrap(),
+                    )
+                    .unwrap();
+                total += started.elapsed();
+                raw.push(to_i16(&enhanced));
+                csv.push_str(&format!("{i},{lsnr:.2}\n"));
+            }
+            write_wav(&out_dir.join(format!("{name}_raw.wav")), &raw);
+            std::fs::write(out_dir.join(format!("{name}.csv")), csv).unwrap();
+            println!(
+                "{name}: {:.3} ms per frame",
+                total.as_secs_f64() * 1000.0 / input.len() as f64
+            );
+        }
     }
 
     fn write_wav(path: &std::path::Path, frames: &[Vec<i16>]) {

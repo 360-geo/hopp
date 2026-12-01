@@ -8,7 +8,6 @@ pub mod audio {
     pub mod mixer;
     pub mod player;
     pub mod processing;
-    pub mod speech_hold;
     pub mod system_audio;
 }
 
