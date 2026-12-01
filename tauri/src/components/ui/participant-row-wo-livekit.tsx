@@ -53,6 +53,10 @@ const TruncatedName = ({ text, className }: { text: string; className?: string }
   );
 };
 
+/** "Jan", "Jan & Kees", "Jan, Kees & Piet". */
+const nameList = (names: string[]) =>
+  names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
+
 export const ParticipantRow = (props: {
   user: components["schemas"]["BaseUser"];
   rooms: components["schemas"]["Room"][];
@@ -80,6 +84,17 @@ export const ParticipantRow = (props: {
       })
       .filter(Boolean);
   }, [userPresence?.peerIds, teammates, currentUser]);
+
+  // "In a call with Jan", "In Watercooler with you & Kees": who is talking to whom.
+  const statusText = useMemo(() => {
+    if (!userPresence) {
+      if (!props.user.is_active) return "Offline";
+      return props.user.is_idle ? "Idle" : "Online";
+    }
+    const names = callPeers.map((peer) => (peer?.id === currentUser?.id ? "you" : (peer?.first_name ?? "")));
+    const withWhom = names.length > 0 ? ` with ${nameList(names)}` : "";
+    return userPresence.roomName ? `In ${userPresence.roomName}${withWhom}` : `In a call${withWhom}`;
+  }, [userPresence, callPeers, currentUser?.id, props.user.is_active, props.user.is_idle]);
 
   const { useMutation } = useAPI();
   const { mutateAsync: getRoomTokens } = useMutation("get", "/api/auth/room/{id}", undefined);
@@ -438,16 +453,8 @@ export const ParticipantRow = (props: {
       <div className="flex flex-col justify-center h-10 overflow-hidden">
         <TruncatedName text={`${props.user.first_name} ${props.user.last_name}`} className="medium" />
 
-        <div className="muted truncate text-xs text-slate-500 dark:text-zinc-400">
-          {userPresence ?
-            userPresence.roomName ?
-              `In ${userPresence.roomName}`
-            : "In a call"
-          : props.user.is_active ?
-            props.user.is_idle ?
-              "Idle"
-            : "Online"
-          : "Offline"}
+        <div className="muted truncate text-xs text-slate-500 dark:text-zinc-400" title={statusText}>
+          {statusText}
         </div>
       </div>
 

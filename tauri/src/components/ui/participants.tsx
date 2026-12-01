@@ -6,6 +6,7 @@ import Fuse from "fuse.js";
 import { Input } from "./input";
 import { HiMagnifyingGlass } from "react-icons/hi2";
 import { useAPI } from "@/services/query";
+import useStore from "@/store/store";
 
 interface ParticipantsProps {
   teammates: components["schemas"]["BaseUser"][];
@@ -39,8 +40,18 @@ export const Participants = ({ teammates }: ParticipantsProps) => {
     setFilteredTeammates(filteredTeammates);
   }, [teammates, searchQuery]);
 
-  const onlineTeammates = filteredTeammates?.filter((teammate) => teammate.is_active) || [];
-  const offlineTeammates = filteredTeammates?.filter((teammate) => !teammate.is_active) || [];
+  const callsPresence = useStore((state) => state.callsPresence);
+  // The same key for everyone in one call, so they're listed together.
+  const callKey = (teammate: components["schemas"]["BaseUser"]) => {
+    const presence = callsPresence?.[teammate.id];
+    return presence?.roomName || [teammate.id, ...(presence?.peerIds ?? [])].sort().join(",");
+  };
+  const inCallTeammates = (filteredTeammates ?? [])
+    .filter((teammate) => callsPresence?.[teammate.id])
+    .sort((a, b) => callKey(a).localeCompare(callKey(b)));
+  const notInCall = (filteredTeammates ?? []).filter((teammate) => !callsPresence?.[teammate.id]);
+  const onlineTeammates = notInCall.filter((teammate) => teammate.is_active);
+  const offlineTeammates = notInCall.filter((teammate) => !teammate.is_active);
 
   return (
     <div className="flex flex-col gap-2 w-full">
@@ -54,6 +65,19 @@ export const Participants = ({ teammates }: ParticipantsProps) => {
           className="pl-8 w-full focus-visible:ring-opacity-20 focus-visible:ring-2 focus-visible:ring-blue-300 dark:bg-zinc-900/40 dark:focus-visible:ring-blue-500/40"
         />
       </div>
+
+      {inCallTeammates.length > 0 && (
+        <div>
+          <h3 className="muted text-xs text-slate-500 dark:text-zinc-400 font-medium mb-2">
+            In a call ({inCallTeammates.length})
+          </h3>
+          <div className="flex flex-col gap-2">
+            {inCallTeammates.map((teammate) => (
+              <ParticipantRow key={teammate.id} user={teammate} rooms={rooms || []} />
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="">
         <h3 className="muted text-xs text-slate-500 dark:text-zinc-400 font-medium mb-2">
