@@ -65,6 +65,10 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 		defer func() {
 			pubsub.Close()
 			cancel()
+			// Idle only means something while connected; the app reports it again on reconnect.
+			if err := server.Redis.Del(context.Background(), redisutil.GetUserIdleKey(user.ID)).Err(); err != nil {
+				c.Logger().Errorf("Error clearing idle status: %v", err)
+			}
 		}()
 
 		// Successful connection message
@@ -163,6 +167,10 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 					if err != nil {
 						c.Logger().Error(err)
 						return
+					}
+				case parsedMessage.IdleStatus != nil:
+					if err := setIdleStatus(server.Redis, user.ID, parsedMessage.IdleStatus.Payload.Idle); err != nil {
+						c.Logger().Errorf("Error setting idle status for user %s: %v", user.ID, err)
 					}
 				case parsedMessage.TeammateOnlineMessage != nil:
 					// Handle user online message
@@ -770,4 +778,20 @@ func cancelInvite(ctx echo.Context, s *common.ServerState, inviterID string, mes
 		return
 	}
 	s.Redis.Publish(context.Background(), redisutil.GetUserChannel(inviteeID), payloadJSON)
+}
+
+// setIdleStatus records whether the user's app reports them as idle. Teammates
+// see it on their next teammates poll; it's cleared when the connection closes.
+func setIdleStatus(rdb *redis.Client, userID string, idle bool) error {
+	key := redisutil.GetUserIdleKey(userID)
+	if idle {
+		return rdb.Set(context.Background(), key, "1", 0).Err()
+	}
+	return rdb.Del(context.Background(), key).Err()
+}
+
+// isIdle reports whether the user's app last said they were idle.
+func isIdle(ctx context.Context, rdb *redis.Client, userID string) (bool, error) {
+	count, err := rdb.Exists(ctx, redisutil.GetUserIdleKey(userID)).Result()
+	return count > 0, err
 }

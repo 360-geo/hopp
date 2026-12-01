@@ -190,6 +190,7 @@ export const MessageType = z.enum([
   "call_end",
   "ping",
   "pong",
+  "idle_status",
   "teammate_online",
   "presence_changed",
   "presence_check",
@@ -258,6 +259,12 @@ export const PErrorMessage = z.object({
 export const PPingMessage = z.object({
   type: z.literal("ping"),
   payload: z.object({ message: z.string() }),
+});
+
+/** Tells the server whether the user is away from their computer (still callable). */
+export const PIdleStatusMessage = z.object({
+  type: z.literal("idle_status"),
+  payload: z.object({ idle: z.boolean() }),
 });
 
 export const PPongMessage = z.object({
@@ -362,6 +369,7 @@ export const PWebSocketMessage = z.discriminatedUnion("type", [
   PErrorMessage,
   PPingMessage,
   PPongMessage,
+  PIdleStatusMessage,
   PCalleeOfflineMessage,
   PTeammateOnlineMessage,
   PPresenceChangedMessage,

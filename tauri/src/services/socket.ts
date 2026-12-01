@@ -10,6 +10,8 @@ class SocketService {
   private currentToken: string | null = null;
   /** While the Mac sleeps the socket stays closed, so a dark wake doesn't bring us online. */
   private suspended = false;
+  /** Away from the computer; the server forgets it on disconnect, so it's sent on every connect. */
+  private idle = false;
 
   constructor() {
     useStore.subscribe((state) => {
@@ -70,6 +72,7 @@ class SocketService {
       console.log("Socket connected");
       useStore.getState().setSocketConnected(true);
       this.startHeartbeat();
+      if (this.idle) this.sendIdleStatus();
     });
 
     this.socket.addEventListener("close", (event: CloseEvent) => {
@@ -129,6 +132,18 @@ class SocketService {
     if (!this.suspended) return;
     this.suspended = false;
     if (this.currentToken) this.connect(this.currentToken);
+  }
+
+  /** No mouse or keyboard input for a while: teammates see us as idle, still callable. */
+  public setIdle(idle: boolean) {
+    if (idle === this.idle) return;
+    this.idle = idle;
+    this.sendIdleStatus();
+  }
+
+  private sendIdleStatus() {
+    if (this.socket?.readyState !== WebSocket.OPEN) return;
+    this.send({ type: "idle_status", payload: { idle: this.idle } });
   }
 
   // Method to send messages

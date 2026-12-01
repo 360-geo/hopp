@@ -422,7 +422,12 @@ export const ParticipantRow = (props: {
         src={props.user.avatar_url || undefined}
         firstName={props.user.first_name}
         lastName={props.user.last_name}
-        status={props.user.is_active ? "online" : "offline"}
+        status={
+          !props.user.is_active ? "offline"
+          : props.user.is_idle ?
+            "idle"
+          : "online"
+        }
         callPeers={callPeers.map((p) => ({
           avatarUrl: p?.avatar_url || undefined,
           firstName: p?.first_name ?? "",
@@ -439,7 +444,9 @@ export const ParticipantRow = (props: {
               `In ${userPresence.roomName}`
             : "In a call"
           : props.user.is_active ?
-            "Online"
+            props.user.is_idle ?
+              "Idle"
+            : "Online"
           : "Offline"}
         </div>
       </div>

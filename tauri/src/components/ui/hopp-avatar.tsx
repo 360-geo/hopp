@@ -2,7 +2,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@radix-ui/react-avatar";
 import { clsx } from "clsx";
 import { LuMicOff } from "react-icons/lu";
 
-type Status = "online" | "offline";
+type Status = "online" | "idle" | "offline";
 
 interface CallPeer {
   avatarUrl?: string;
@@ -75,6 +75,7 @@ export const HoppAvatar = ({ src, firstName, lastName, status, className, isMute
               "absolute bottom-0 right-0 size-2 outline-solid outline-3 outline-white dark:outline-zinc-800 rounded-full",
               {
                 "bg-emerald-500": status === "online",
+                "bg-amber-400": status === "idle",
                 "bg-red-400": status === "offline",
               },
             )}

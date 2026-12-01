@@ -181,6 +181,7 @@ export interface CommandMap {
   quit_app: { args: void; return: void };
 
   set_tray_notification: { args: { enabled: boolean }; return: void };
+  seconds_since_input: { args: void; return: number };
 
   // Permissions
   open_accessibility_settings: { args: void; return: void };

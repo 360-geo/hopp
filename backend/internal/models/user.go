@@ -164,6 +164,8 @@ func (u *UserProfile) GetRedisChannel() string {
 type UserWithActivity struct {
 	UserProfile
 	IsActive bool `json:"is_active"`
+	// Online, but their app reports no mouse or keyboard input for a while.
+	IsIdle bool `json:"is_idle"`
 }
 
 func (u *UserProfile) GetTeammates(db *gorm.DB) ([]UserWithActivity, error) {

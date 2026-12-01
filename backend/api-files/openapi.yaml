@@ -41,6 +41,9 @@ components:
         is_active:
           type: boolean
           description: Whether the user is currently active (connected via websocket)
+        is_idle:
+          type: boolean
+          description: Online, but the user's app reports no mouse or keyboard input for a while
         team_id:
           type: integer
           format: uint

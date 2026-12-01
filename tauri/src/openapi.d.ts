@@ -2700,6 +2700,8 @@ export interface components {
       is_admin: boolean;
       /** @description Whether the user is currently active (connected via websocket) */
       is_active?: boolean;
+      /** @description Online, but the user's app reports no mouse or keyboard input for a while */
+      is_idle?: boolean;
       /** Format: uint */
       team_id?: number;
       /** Format: date-time */

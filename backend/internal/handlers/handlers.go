@@ -783,6 +783,14 @@ func (h *AuthHandler) Teammates(c echo.Context) error {
 			continue
 		}
 		teammates[i].IsActive = len(channels) > 0
+		if teammates[i].IsActive {
+			idle, err := isIdle(ctx, h.Redis, teammates[i].ID)
+			if err != nil {
+				c.Logger().Error("Error checking idle status:", err)
+				continue
+			}
+			teammates[i].IsIdle = idle
+		}
 	}
 
 	return c.JSON(http.StatusOK, teammates)

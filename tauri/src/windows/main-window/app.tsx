@@ -31,6 +31,7 @@ import Invite from "./invite";
 import { sounds } from "@/constants/sounds";
 import { useDisableNativeContextMenu, useSystemTheme } from "@/lib/hooks";
 import { useAloneInCallReminder } from "@/lib/alone-in-call";
+import { useIdleStatus } from "@/lib/idle-status";
 import { processDeepLinkUrl } from "@/lib/deepLinkUtils";
 import { Rooms } from "./tabs/Rooms";
 import { pollUpdates } from "@/lib/auto-update";
@@ -59,6 +60,7 @@ function App() {
   useDisableNativeContextMenu();
   useSystemTheme();
   useAloneInCallReminder();
+  useIdleStatus();
   useSelfHostedAnalytics();
 
   const { useQuery } = useAPI();

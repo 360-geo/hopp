@@ -34,6 +34,8 @@ const (
 	MessageTypePing MessageType = "ping"
 	// Server -> Client: Pong message
 	MessageTypePong MessageType = "pong"
+	// Client -> Server: The user has (not) touched mouse or keyboard for a while
+	MessageTypeIdleStatus MessageType = "idle_status"
 
 	// Client -> Server and Server -> Client: User has become online
 	MessageTypeTeammateOnline MessageType = "teammate_online"
@@ -155,6 +157,15 @@ type PingPayload struct {
 type PingMessage struct {
 	Type    MessageType `json:"type"`
 	Payload PingPayload `json:"payload"`
+}
+
+// IdleStatusMessage tells the server whether the user is away from their
+// computer: still online and callable, but idle.
+type IdleStatusMessage struct {
+	Type    MessageType `json:"type"`
+	Payload struct {
+		Idle bool `json:"idle"`
+	} `json:"payload"`
 }
 
 // PongPayload represents the payload for pong messages
@@ -304,6 +315,7 @@ type ParsedMessage struct {
 	Success               *SuccessMessage
 	Pong                  *PongMessage
 	Ping                  *PingMessage
+	IdleStatus            *IdleStatusMessage
 	CallRequest           *CallRequestMessage
 	CallEnd               *CallEndMessage
 	CalleeOffline         *CalleeOfflineMessage
@@ -381,6 +393,12 @@ func ParseMessage(data []byte) (*ParsedMessage, error) {
 			return nil, err
 		}
 		parsed.Ping = &msg
+	case MessageTypeIdleStatus:
+		var msg IdleStatusMessage
+		if err := json.Unmarshal(data, &msg); err != nil {
+			return nil, err
+		}
+		parsed.IdleStatus = &msg
 	case MessageTypeTeammateOnline:
 		var msg TeammateOnlineMessage
 		if err := json.Unmarshal(data, &msg); err != nil {

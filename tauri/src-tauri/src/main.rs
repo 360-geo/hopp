@@ -625,6 +625,12 @@ fn set_tray_notification(app: tauri::AppHandle, enabled: bool) {
     }
 }
 
+/// Seconds since the last mouse or keyboard input, for the idle status.
+#[tauri::command(async)]
+fn seconds_since_input() -> f64 {
+    hopp::user_idle::seconds_since_input()
+}
+
 #[tauri::command(async)]
 fn get_hopp_server_url(app: tauri::AppHandle) -> Option<String> {
     log::info!("get_hopp_server_url");
@@ -2144,6 +2150,7 @@ fn main() {
             set_sentry_metadata,
             call_started,
             set_tray_notification,
+            seconds_since_input,
             get_hopp_server_url,
             set_hopp_server_url,
             create_feedback_window,
