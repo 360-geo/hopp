@@ -14,6 +14,35 @@ const windowName = getCurrentWindow().label;
 export const SidebarTabs = ["user-list", "invite", "debug", "login", "report-issue", "rooms", "call"] as const;
 export type Tab = (typeof SidebarTabs)[number];
 
+/** Someone called and you didn't answer: the call timed out, they hung up, or you were busy. */
+export type MissedCall = { callerId: string; at: number };
+
+const MISSED_CALLS_KEY = "hopp.missedCalls";
+
+/** Missed calls survive a restart (auto-update restarts Hopp while you're away). */
+function loadMissedCalls(): MissedCall[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(MISSED_CALLS_KEY) ?? "[]");
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveMissedCalls(missedCalls: MissedCall[]) {
+  try {
+    localStorage.setItem(MISSED_CALLS_KEY, JSON.stringify(missedCalls));
+  } catch {
+    // Only a convenience; they're still shown until Hopp quits.
+  }
+}
+
+/** The tray icon's dot: green in a call, red with missed calls waiting. */
+export function trayDot(state: Pick<State, "callTokens" | "missedCalls">): "call" | "missed" | null {
+  if (state.callTokens !== null) return "call";
+  return state.missedCalls.length > 0 ? "missed" : null;
+}
+
 export enum ParticipantRole {
   SHARER = "sharer",
   CONTROLLER = "controller",
@@ -60,6 +89,7 @@ type State = {
   customServerUrl: string | null;
   livekitUrl: string | null;
   callsPresence: { [userId: string]: components["schemas"]["CallPresence"] } | null;
+  missedCalls: MissedCall[];
 };
 
 type Actions = {
@@ -83,6 +113,9 @@ type Actions = {
   setCustomServerUrl: (url: string | null) => void;
   setLivekitUrl: (url: string | null) => void;
   setCallsPresence: (presence: { [userId: string]: components["schemas"]["CallPresence"] } | null) => void;
+  addMissedCall: (callerId: string) => void;
+  /** Clears one caller's missed calls, or all of them. */
+  clearMissedCalls: (callerId?: string) => void;
 };
 
 const initialState: State = {
@@ -101,6 +134,7 @@ const initialState: State = {
   customServerUrl: null,
   livekitUrl: null,
   callsPresence: null,
+  missedCalls: loadMissedCalls(),
 };
 
 /**
@@ -138,6 +172,8 @@ const useStore = create<State & Actions>()(
     setCalling: (calling) =>
       set((state) => {
         state.calling = calling;
+        // Calling someone back answers their missed calls.
+        if (calling) state.missedCalls = state.missedCalls.filter((missed) => missed.callerId !== calling);
       }),
     setIncomingCallCallerId: (callerId) =>
       set((state) => {
@@ -175,6 +211,14 @@ const useStore = create<State & Actions>()(
       set((state) => {
         state.callsPresence = presence;
       }),
+    addMissedCall: (callerId) =>
+      set((state) => {
+        state.missedCalls.push({ callerId, at: Date.now() });
+      }),
+    clearMissedCalls: (callerId) =>
+      set((state) => {
+        state.missedCalls = callerId ? state.missedCalls.filter((missed) => missed.callerId !== callerId) : [];
+      }),
     setTab: (tab) =>
       set((state) => {
         state.tab = tab;
@@ -191,6 +235,7 @@ const useStore = create<State & Actions>()(
         Object.assign(state, {
           ...initialState,
           customServerUrl: preservedCustomServerUrl,
+          missedCalls: [],
         });
       }),
   })),
@@ -214,24 +259,25 @@ useStore.subscribe((state, prevState) => {
     emit("store-update", state);
   }
 
-  // Update tray icon and sleep prevention based on call state (only from main window to avoid duplicates)
+  // Update the tray dot, missed calls and sleep prevention (only from main window to avoid duplicates)
   if (windowName === "main") {
     const wasInCall = prevState.callTokens !== null;
     const isInCall = state.callTokens !== null;
 
-    if (!wasInCall && isInCall) {
-      // Entering a call - show notification dot
-      invoke("set_tray_notification", { enabled: true }).catch((e) => {
-        console.error("Failed to set tray notification:", e);
+    if (trayDot(state) !== trayDot(prevState)) {
+      invoke("set_tray_dot", { dot: trayDot(state) }).catch((e) => {
+        console.error("Failed to set the tray dot:", e);
       });
+    }
+    if (state.missedCalls !== prevState.missedCalls) {
+      saveMissedCalls(state.missedCalls);
+    }
+
+    if (!wasInCall && isInCall) {
       invoke("toggle_call_sleep_prevention", { enabled: true }).catch((e) => {
         console.error("Failed to enable sleep prevention:", e);
       });
     } else if (wasInCall && !isInCall) {
-      // Leaving a call - hide notification dot
-      invoke("set_tray_notification", { enabled: false }).catch((e) => {
-        console.error("Failed to set tray notification:", e);
-      });
       invoke("toggle_call_sleep_prevention", { enabled: false }).catch((e) => {
         console.error("Failed to disable sleep prevention:", e);
       });

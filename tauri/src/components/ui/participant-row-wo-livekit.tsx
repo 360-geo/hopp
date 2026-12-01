@@ -60,6 +60,8 @@ const nameList = (names: string[]) =>
 export const ParticipantRow = (props: {
   user: components["schemas"]["BaseUser"];
   rooms: components["schemas"]["Room"][];
+  /** Shown in red instead of the status line, e.g. "Missed call at 14:32". */
+  missedCallNote?: string;
 }) => {
   const posthog = usePostHog();
   const inviting = useStore((state) => state.inviting);
@@ -453,9 +455,14 @@ export const ParticipantRow = (props: {
       <div className="flex flex-col justify-center h-10 overflow-hidden">
         <TruncatedName text={`${props.user.first_name} ${props.user.last_name}`} className="medium" />
 
-        <div className="muted truncate text-xs text-slate-500 dark:text-zinc-400" title={statusText}>
-          {statusText}
-        </div>
+        {props.missedCallNote ?
+          <div className="truncate text-xs text-red-600 dark:text-red-400" title={props.missedCallNote}>
+            {props.missedCallNote}
+          </div>
+        : <div className="muted truncate text-xs text-slate-500 dark:text-zinc-400" title={statusText}>
+            {statusText}
+          </div>
+        }
       </div>
 
       <div className="mr-4">

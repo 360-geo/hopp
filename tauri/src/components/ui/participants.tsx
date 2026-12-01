@@ -7,6 +7,7 @@ import { Input } from "./input";
 import { HiMagnifyingGlass } from "react-icons/hi2";
 import { useAPI } from "@/services/query";
 import useStore from "@/store/store";
+import { format, isToday } from "date-fns";
 
 interface ParticipantsProps {
   teammates: components["schemas"]["BaseUser"][];
@@ -41,6 +42,28 @@ export const Participants = ({ teammates }: ParticipantsProps) => {
   }, [teammates, searchQuery]);
 
   const callsPresence = useStore((state) => state.callsPresence);
+  const missedCalls = useStore((state) => state.missedCalls);
+  const clearMissedCalls = useStore((state) => state.clearMissedCalls);
+  // One row per caller, most recent first: "2 missed calls, last at 14:32".
+  const missedCallers = Object.values(
+    missedCalls.reduce<Record<string, { callerId: string; count: number; at: number }>>((byCaller, missed) => {
+      const previous = byCaller[missed.callerId];
+      byCaller[missed.callerId] = {
+        callerId: missed.callerId,
+        count: (previous?.count ?? 0) + 1,
+        at: Math.max(previous?.at ?? 0, missed.at),
+      };
+      return byCaller;
+    }, {}),
+  )
+    .sort((a, b) => b.at - a.at)
+    .flatMap((missed) => {
+      const caller = teammates.find((teammate) => teammate.id === missed.callerId);
+      if (!caller) return [];
+      const when = isToday(missed.at) ? format(missed.at, "HH:mm") : format(missed.at, "EEE HH:mm");
+      const note = missed.count > 1 ? `${missed.count} missed calls, last at ${when}` : `Missed call at ${when}`;
+      return [{ caller, note }];
+    });
   // The same key for everyone in one call, so they're listed together.
   const callKey = (teammate: components["schemas"]["BaseUser"]) => {
     const presence = callsPresence?.[teammate.id];
@@ -65,6 +88,28 @@ export const Participants = ({ teammates }: ParticipantsProps) => {
           className="pl-8 w-full focus-visible:ring-opacity-20 focus-visible:ring-2 focus-visible:ring-blue-300 dark:bg-zinc-900/40 dark:focus-visible:ring-blue-500/40"
         />
       </div>
+
+      {missedCallers.length > 0 && (
+        <div>
+          <div className="flex flex-row items-center justify-between mb-2">
+            <h3 className="muted text-xs text-red-600 dark:text-red-400 font-medium">
+              Missed calls ({missedCallers.length})
+            </h3>
+            <button
+              type="button"
+              onClick={() => clearMissedCalls()}
+              className="text-xs text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200 mr-4"
+            >
+              Clear
+            </button>
+          </div>
+          <div className="flex flex-col gap-2">
+            {missedCallers.map(({ caller, note }) => (
+              <ParticipantRow key={`missed-${caller.id}`} user={caller} rooms={rooms || []} missedCallNote={note} />
+            ))}
+          </div>
+        </div>
+      )}
 
       {inCallTeammates.length > 0 && (
         <div>

@@ -180,7 +180,8 @@ export interface CommandMap {
   hide_main_window: { args: void; return: void };
   quit_app: { args: void; return: void };
 
-  set_tray_notification: { args: { enabled: boolean }; return: void };
+  /** Green dot in a call, red after a missed call. */
+  set_tray_dot: { args: { dot: "call" | "missed" | null }; return: void };
   seconds_since_input: { args: void; return: number };
 
   // Permissions

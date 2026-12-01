@@ -1,7 +1,8 @@
 // Tray icon management with platform-specific implementations.
 //
 // macOS: Uses template images for automatic light/dark adaptation per display,
-// with a CALayer overlay for the colored notification dot during calls.
+// with a CALayer overlay for a colored dot: green during a call, red after a
+// missed call.
 //
 // Other platforms: No-op implementation (tray features not yet implemented).
 
@@ -16,6 +17,16 @@ type PlatformTrayState = macos::MacOSTrayState;
 #[cfg(not(target_os = "macos"))]
 type PlatformTrayState = default::DefaultTrayState;
 
+/// The colored dot on the tray icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TrayDot {
+    /// Green: in a call.
+    Call,
+    /// Red: someone called and you didn't answer.
+    Missed,
+}
+
 /// Platform-agnostic tray state manager.
 pub struct TrayState {
     inner: PlatformTrayState,
@@ -28,12 +39,8 @@ impl TrayState {
         }
     }
 
-    pub fn set_notification_enabled(&mut self, enabled: bool) {
-        self.inner.set_notification_enabled(enabled);
-    }
-
-    pub fn is_notification_enabled(&self) -> bool {
-        self.inner.is_notification_enabled()
+    pub fn set_dot(&mut self, dot: Option<TrayDot>) {
+        self.inner.set_dot(dot);
     }
 
     pub fn rect(&self) -> Option<tauri::Rect> {
@@ -52,24 +59,20 @@ mod default {
     pub struct DefaultTrayState {
         #[allow(dead_code)]
         tray_icon: TrayIcon<Wry>,
-        notification_enabled: bool,
+        dot: Option<TrayDot>,
     }
 
     impl DefaultTrayState {
         pub fn new(tray_icon: TrayIcon<Wry>) -> Self {
             Self {
                 tray_icon,
-                notification_enabled: false,
+                dot: None,
             }
         }
 
-        pub fn set_notification_enabled(&mut self, enabled: bool) {
-            self.notification_enabled = enabled;
+        pub fn set_dot(&mut self, dot: Option<TrayDot>) {
+            self.dot = dot;
             // No-op: platform-specific tray features not implemented
-        }
-
-        pub fn is_notification_enabled(&self) -> bool {
-            self.notification_enabled
         }
 
         pub fn rect(&self) -> Option<tauri::Rect> {
@@ -95,24 +98,20 @@ mod macos {
     pub struct MacOSTrayState {
         #[allow(dead_code)]
         tray_icon: TrayIcon<Wry>,
-        notification_enabled: bool,
+        dot: Option<TrayDot>,
     }
 
     impl MacOSTrayState {
         pub fn new(tray_icon: TrayIcon<Wry>) -> Self {
             Self {
                 tray_icon,
-                notification_enabled: false,
+                dot: None,
             }
         }
 
-        pub fn set_notification_enabled(&mut self, enabled: bool) {
-            self.notification_enabled = enabled;
-            update_notification_dot(enabled);
-        }
-
-        pub fn is_notification_enabled(&self) -> bool {
-            self.notification_enabled
+        pub fn set_dot(&mut self, dot: Option<TrayDot>) {
+            self.dot = dot;
+            update_notification_dot(dot);
         }
 
         pub fn rect(&self) -> Option<tauri::Rect> {
@@ -120,9 +119,9 @@ mod macos {
         }
     }
 
-    /// Add or remove a colored dot overlay on the tray icon button using CALayer.
-    /// This preserves the template behavior of the base icon while adding color.
-    fn update_notification_dot(show: bool) {
+    /// Add, recolor or remove a colored dot overlay on the tray icon button using
+    /// CALayer. This preserves the template behavior of the base icon while adding color.
+    fn update_notification_dot(dot: Option<TrayDot>) {
         unsafe {
             let Some(_mtm) = MainThreadMarker::new() else {
                 log::warn!("[TRAY] update_notification_dot: not on main thread");
@@ -192,7 +191,22 @@ mod macos {
                     }
                 }
 
-                if show {
+                if let Some(dot_kind) = dot {
+                    // Green #05df72 in a call, red #fb2c36 for a missed call.
+                    let (red, green, blue) = match dot_kind {
+                        TrayDot::Call => (0.02_f64, 0.875_f64, 0.447_f64),
+                        TrayDot::Missed => (0.984_f64, 0.173_f64, 0.212_f64),
+                    };
+                    let ns_color_class = objc2::runtime::AnyClass::get(c"NSColor").unwrap();
+                    let color: Retained<AnyObject> = msg_send![
+                        ns_color_class,
+                        colorWithSRGBRed: red,
+                        green: green,
+                        blue: blue,
+                        alpha: 1.0_f64
+                    ];
+                    let cg_color: *const AnyObject = msg_send![&*color, CGColor];
+
                     if existing_dot.is_null() {
                         let dot = CALayer::new();
                         let _: () = msg_send![&*dot, setName: dot_layer_name];
@@ -208,22 +222,12 @@ mod macos {
                         );
                         dot.setFrame(dot_frame);
 
-                        // Green color: #05df72
-                        let ns_color_class = objc2::runtime::AnyClass::get(c"NSColor").unwrap();
-                        let green_color: Retained<AnyObject> = msg_send![
-                            ns_color_class,
-                            colorWithSRGBRed: 0.02_f64,
-                            green: 0.875_f64,
-                            blue: 0.447_f64,
-                            alpha: 1.0_f64
-                        ];
-                        let cg_color: *const AnyObject = msg_send![&*green_color, CGColor];
-
                         let _: () = msg_send![&*dot, setBackgroundColor: cg_color];
                         dot.setCornerRadius(dot_size / 2.0);
 
                         let _: () = msg_send![layer, addSublayer: &*dot];
                     } else {
+                        let _: () = msg_send![existing_dot, setBackgroundColor: cg_color];
                         let _: () = msg_send![existing_dot, setHidden: false];
                     }
                 } else if !existing_dot.is_null() {

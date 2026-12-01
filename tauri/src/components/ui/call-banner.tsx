@@ -10,6 +10,7 @@ import { sounds } from "@/constants/sounds";
 import { HoppAvatar } from "./hopp-avatar";
 import { tauriUtils } from "@/windows/window-utils";
 import throttle from "lodash/throttle";
+import { recordMissedCall } from "@/lib/missed-calls";
 
 const ACTION_THROTTLE_MS = 6000;
 
@@ -29,7 +30,7 @@ export const CallBanner = ({ callerId, toastId }: { callerId: string; toastId: s
     };
   }
 
-  const { setCallTokens, setIncomingCallCallerId } = useStore();
+  const { setCallTokens, setIncomingCallCallerId, clearMissedCalls } = useStore();
 
   const handleReject = useMemo(
     () =>
@@ -56,6 +57,7 @@ export const CallBanner = ({ callerId, toastId }: { callerId: string; toastId: s
       throttle(
         () => {
           sounds.incomingCall.stop();
+          clearMissedCalls(callerId);
 
           // Add a websocket listener for getting the call tokens
           // If this will not be resolved in 5 seconds we make
@@ -118,14 +120,15 @@ export const CallBanner = ({ callerId, toastId }: { callerId: string; toastId: s
         ACTION_THROTTLE_MS,
         { leading: true, trailing: false },
       ),
-    [callerId, toastId, setCallTokens, setIncomingCallCallerId, handleReject],
+    [callerId, toastId, setCallTokens, setIncomingCallCallerId, clearMissedCalls, handleReject],
   );
 
   useEffect(() => {
     sounds.incomingCall.play();
 
-    // Auto-reject call after 60 seconds
+    // Auto-reject call after 60 seconds: nobody answered, so it's a missed call.
     const timeoutId = setTimeout(() => {
+      recordMissedCall(callerId);
       handleReject();
     }, 60_000);
 

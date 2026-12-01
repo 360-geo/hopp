@@ -609,19 +609,19 @@ fn call_started(
     result
 }
 
-/// When enabled=true, shows the notification variant of the icon.
-/// When enabled=false, shows the default variant.
+/// Shows a green dot on the tray icon during a call, a red one after a missed
+/// call, or none.
 ///
 /// NOTE: must NOT be `async`. The macOS implementation manipulates AppKit/CALayer,
 /// which has to run on the main thread; an async command would run off-thread and
 /// the notification dot would silently never update.
 #[tauri::command]
-fn set_tray_notification(app: tauri::AppHandle, enabled: bool) {
-    log::info!("set_tray_notification: enabled={}", enabled);
+fn set_tray_dot(app: tauri::AppHandle, dot: Option<hopp::tray::TrayDot>) {
+    log::info!("set_tray_dot: {dot:?}");
     let data = app.state::<std::sync::Mutex<hopp::AppData>>();
     let mut data = data.lock().unwrap();
     if let Some(ref mut tray) = data.tray_state {
-        tray.set_notification_enabled(enabled);
+        tray.set_dot(dot);
     }
 }
 
@@ -2149,7 +2149,7 @@ fn main() {
             open_camera_settings,
             set_sentry_metadata,
             call_started,
-            set_tray_notification,
+            set_tray_dot,
             seconds_since_input,
             get_hopp_server_url,
             set_hopp_server_url,

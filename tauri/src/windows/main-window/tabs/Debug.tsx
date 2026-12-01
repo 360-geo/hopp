@@ -24,7 +24,7 @@ export const Debug = () => {
 
   const handleSetTrayNotification = async (enabled: boolean) => {
     try {
-      await invoke("set_tray_notification", { enabled });
+      await invoke("set_tray_dot", { dot: enabled ? "call" : null });
       setTrayNotification(enabled);
       console.log(`Tray notification set to: ${enabled}`);
     } catch (error) {

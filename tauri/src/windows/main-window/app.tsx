@@ -32,6 +32,7 @@ import { sounds } from "@/constants/sounds";
 import { useDisableNativeContextMenu, useSystemTheme } from "@/lib/hooks";
 import { useAloneInCallReminder } from "@/lib/alone-in-call";
 import { useIdleStatus } from "@/lib/idle-status";
+import { recordMissedCall, useMissedCallsTrayDot } from "@/lib/missed-calls";
 import { processDeepLinkUrl } from "@/lib/deepLinkUtils";
 import { Rooms } from "./tabs/Rooms";
 import { pollUpdates } from "@/lib/auto-update";
@@ -61,6 +62,7 @@ function App() {
   useSystemTheme();
   useAloneInCallReminder();
   useIdleStatus();
+  useMissedCallsTrayDot();
   useSelfHostedAnalytics();
 
   const { useQuery } = useAPI();
@@ -241,6 +243,7 @@ function App() {
         const ageSeconds = differenceInSeconds(new Date(), fromUnixTime(initiatedAt));
         if (ageSeconds > MAX_CALL_AGE_S) {
           console.warn(`Dropping stale incoming call (age: ${ageSeconds}s)`);
+          recordMissedCall(incomingMsg.payload.caller_id);
           return;
         }
       }
@@ -261,8 +264,9 @@ function App() {
           tauriUtils.endCallCleanup();
           // Continue to show the call banner below
         } else {
-          // Different participant - reject as usual
+          // Different participant - reject as usual, and let the user call back later
           handleInCallRejection(incomingCallerId);
+          recordMissedCall(incomingCallerId);
           return;
         }
       }
@@ -294,6 +298,10 @@ function App() {
 
     socketService.on("call_end", (data: TWebSocketMessage) => {
       if (data.type === "call_end") {
+        // The caller hung up while it was still ringing here.
+        const { incomingCallCallerId: ringingCallerId, callTokens: activeCall } = useStore.getState();
+        if (ringingCallerId && !activeCall) recordMissedCall(ringingCallerId);
+
         // Get call info before clearing tokens
         toast.dismiss("call-banner");
         toast.dismiss("invite-banner");
