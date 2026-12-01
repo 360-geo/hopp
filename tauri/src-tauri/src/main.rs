@@ -2049,6 +2049,9 @@ fn main() {
                     if show_dock {
                         data.activation_policy_regular = true;
                     }
+                    data.system_sleep_observer = Some(
+                        hopp::system_sleep::SystemSleepObserver::new(app.handle().clone()),
+                    );
                     if !cfg!(debug_assertions) {
                         data.activation_observer =
                             Some(hopp::app_activation::AppActivationObserver::new(

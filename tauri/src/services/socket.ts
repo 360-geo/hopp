@@ -8,6 +8,8 @@ class SocketService {
   private pingTimeout: NodeJS.Timeout | null = null;
   private messageHandlers = new Map<string, (data: any) => void>();
   private currentToken: string | null = null;
+  /** While the Mac sleeps the socket stays closed, so a dark wake doesn't bring us online. */
+  private suspended = false;
 
   constructor() {
     useStore.subscribe((state) => {
@@ -35,6 +37,7 @@ class SocketService {
 
   private connect(token: string) {
     this.closeConnection();
+    if (this.suspended) return;
 
     console.log("Connecting 📶:", token);
 
@@ -113,6 +116,19 @@ class SocketService {
       clearInterval(this.pingTimeout);
       this.pingTimeout = null;
     }
+  }
+
+  /** The Mac is going to sleep: go offline until it's back. */
+  public suspend() {
+    this.suspended = true;
+    this.closeConnection();
+  }
+
+  /** The Mac is awake again (a screen came on): reconnect. */
+  public resume() {
+    if (!this.suspended) return;
+    this.suspended = false;
+    if (this.currentToken) this.connect(this.currentToken);
   }
 
   // Method to send messages

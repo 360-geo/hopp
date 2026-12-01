@@ -6,6 +6,8 @@ pub mod permissions;
 #[cfg(target_os = "macos")]
 pub mod sleep_prevention;
 pub mod sounds;
+#[cfg(target_os = "macos")]
+pub mod system_sleep;
 pub mod transcription;
 pub mod tray;
 
@@ -100,6 +102,10 @@ pub struct AppData {
     #[cfg(target_os = "macos")]
     pub activation_observer: Option<app_activation::AppActivationObserver>,
 
+    /// Takes Hopp offline while the Mac sleeps; kept so its observers stay registered.
+    #[cfg(target_os = "macos")]
+    pub system_sleep_observer: Option<system_sleep::SystemSleepObserver>,
+
     /// Tracks whether the activation policy is currently Regular (true) or Accessory (false).
     #[cfg(target_os = "macos")]
     pub activation_policy_regular: bool,
@@ -135,6 +141,8 @@ impl AppData {
             tray_state: None,
             #[cfg(target_os = "macos")]
             activation_observer: None,
+            #[cfg(target_os = "macos")]
+            system_sleep_observer: None,
             #[cfg(target_os = "macos")]
             activation_policy_regular: false,
             #[cfg(target_os = "macos")]

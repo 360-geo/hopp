@@ -481,6 +481,23 @@ function App() {
     };
   }, []);
 
+  // Offline while the Mac sleeps, so dark wakes don't show us as online (see system_sleep.rs).
+  useEffect(() => {
+    if (!isTauri()) return;
+    const unlisteners = [
+      listen("system_will_sleep", () => socketService.suspend()),
+      listen("system_did_wake", () => {
+        socketService.resume();
+        // Who's online may have changed a lot overnight; don't wait for the next poll.
+        void refetchTeammates();
+        void refetchCallsPresence();
+      }),
+    ];
+    return () => {
+      unlisteners.forEach((unlisten) => void unlisten.then((stop) => stop()));
+    };
+  }, [refetchTeammates, refetchCallsPresence]);
+
   /*
    * This is a hack for keeping the frontend alive and
    * continue to receive web socket messages, if we don't do that
