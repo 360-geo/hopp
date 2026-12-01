@@ -222,6 +222,11 @@ func (s *Server) setupSessionStore() {
 	store.SessionOpts.SameSite = http.SameSiteLaxMode
 	store.SessionOpts.HttpOnly = true
 
+	// Session data lives in the database and only its ID goes in the cookie, so
+	// securecookie's default 4096-byte limit, meant for cookies, doesn't apply.
+	// OIDC providers with large tokens, such as Microsoft Entra ID, go over it.
+	store.MaxLength(64 * 1024)
+
 	quit := make(chan struct{})
 	go store.PeriodicCleanup(1*time.Hour, quit)
 
