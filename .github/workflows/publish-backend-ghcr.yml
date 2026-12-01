@@ -1,0 +1,95 @@
+name: Publish 360Geo Backend Image
+
+# Builds the backend (with the web app baked in) into
+# ghcr.io/360-geo/hopp-backend, for our own server. Upstream's
+# publish-backend-image.yml pushes to their Docker Hub account instead.
+#
+# Tags: the release tag (v1.3.0), "latest" for full releases, and "main" for
+# a manual run from main. On the server, point the backend service at it in
+# selfhost/compose.override.yml:
+#
+#   services:
+#     backend:
+#       image: ghcr.io/360-geo/hopp-backend:latest
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image tag (e.g. main, or v1.3.0)"
+        required: true
+        default: "main"
+        type: string
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Enable corepack (yarn 4)
+        run: corepack enable
+
+      - name: Install workspace deps
+        run: yarn install --immutable
+
+      - name: Build web-app
+        run: yarn workspace web-app build
+        env:
+          VITE_DISABLE_TELEMETRY: "true"
+
+      - name: Inject web-app into backend
+        run: cp web-app/static/react/assets/index.html backend/web/web-app.html
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Determine image tags
+        id: tags
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          IMAGE=ghcr.io/360-geo/hopp-backend
+          if [[ -n "$INPUT_TAG" ]]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="${GITHUB_REF#refs/tags/}"
+          fi
+          TAGS="$IMAGE:$TAG"
+          # Only full releases (v1.3.0, not v1.3.0-beta.1) move "latest".
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            TAGS="$TAGS,$IMAGE:latest"
+          fi
+          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
