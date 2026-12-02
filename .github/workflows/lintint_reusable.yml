@@ -20,6 +20,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
+          # It would ask yarn for its cache before corepack provides
+          # yarn; Yarn's cache is on the server's disk (server-caches).
+          package-manager-cache: false
       - name: Enable corepack (yarn 4)
         run: corepack enable
       - name: Install dependencies
