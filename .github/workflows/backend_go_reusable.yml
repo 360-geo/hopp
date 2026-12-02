@@ -5,15 +5,21 @@ on:
 
 jobs:
   test-backend-go:
-    runs-on: ubuntu-latest
+    # Our own CI server for code from this repository, GitHub's for pull
+    # requests from forks (see lintint_reusable.yml).
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'gz-ci' || 'ubuntu-latest' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - uses: ./.github/actions/server-caches
 
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version: "1.25"
+          cache-dependency-path: backend/go.sum
+          cache: ${{ env.SERVER_CACHES != 'true' }}
 
       - name: Install dependencies
         working-directory: backend

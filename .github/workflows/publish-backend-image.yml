@@ -1,9 +1,10 @@
 name: Publish Backend Docker Image
 
+# Upstream's: pushes to their Docker Hub account, whose secrets this fork does
+# not have, so it fails here. Our image is publish-backend-ghcr.yml; this one
+# no longer runs on tags and is kept only to stay close to upstream.
+
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       tag:

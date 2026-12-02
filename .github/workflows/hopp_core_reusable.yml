@@ -53,11 +53,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     needs: check-files
     if: ${{ needs.check-files.outputs.core-changed == 'true' || github.event_name == 'workflow_dispatch' }}
+    # Apple Silicon only, like the releases (release.yml). Upstream also
+    # builds Windows and Intel Macs; their Windows jobs fail on this fork.
     strategy:
       matrix:
         include:
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
           - os: macos-26
             target: aarch64-apple-darwin
 
@@ -85,13 +85,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     needs: check-files
     if: ${{ needs.check-files.outputs.core-changed == 'true' || github.event_name == 'workflow_dispatch' }}
+    # Apple Silicon only, like the releases (release.yml). Upstream also
+    # builds Windows and Intel Macs; their Windows jobs fail on this fork.
     strategy:
       matrix:
         include:
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-          - os: macos-26
-            target: x86_64-apple-darwin
           - os: macos-26
             target: aarch64-apple-darwin
 

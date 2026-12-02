@@ -1,0 +1,31 @@
+name: Use the server's caches
+description: >-
+  On our own CI server (runner label gz-ci, set up in georizon_next's
+  ci/self-hosted-runner), points the Go, golangci-lint, pre-commit and Yarn
+  caches at /cache/hopp, which carries over between runs. On GitHub's runners
+  it changes nothing and the jobs use GitHub's cache as before. Either way it
+  sets SERVER_CACHES (true or false) for the steps after it.
+
+runs:
+  using: composite
+  steps:
+    # /cache is the server's disk, shared with georizon_next's CI; Hopp keeps
+    # to its own directory. Go trims its build cache itself; the others only
+    # grow with new versions of their tools and packages.
+    - name: Point the caches at the server's disk
+      shell: bash
+      run: |
+        if [[ -d /cache ]]; then
+          root=/cache/hopp
+          mkdir -p "$root"
+          {
+            echo "SERVER_CACHES=true"
+            echo "GOMODCACHE=$root/go/mod"
+            echo "GOCACHE=$root/go/build"
+            echo "GOLANGCI_LINT_CACHE=$root/golangci-lint"
+            echo "PRE_COMMIT_HOME=$root/pre-commit"
+            echo "YARN_GLOBAL_FOLDER=$root/yarn"
+          } >> "$GITHUB_ENV"
+        else
+          echo "SERVER_CACHES=false" >> "$GITHUB_ENV"
+        fi

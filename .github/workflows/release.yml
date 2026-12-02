@@ -113,6 +113,15 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      # The core's and the app's compiled dependencies (WebRTC and LiveKit
+      # among them), from the last release built on this branch.
+      - name: Cache Cargo builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            core -> target
+            tauri/src-tauri -> target
+
       - name: Install Task (go-task)
         shell: bash
         run: |

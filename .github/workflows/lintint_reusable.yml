@@ -5,9 +5,14 @@ on:
 
 jobs:
   pre-commit:
-    runs-on: ubuntu-latest
+    # Our own CI server for code from this repository (pushes, and pull
+    # requests from its own branches), with caches that carry over between
+    # runs. Pull requests from forks run on GitHub's: the repository is
+    # public, and the server's /cache is shared with georizon_next's CI.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'gz-ci' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/server-caches
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -15,10 +20,23 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
+      - name: Enable corepack (yarn 4)
+        run: corepack enable
       - name: Install dependencies
         run: yarn install
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version: "1.25"
-      - uses: pre-commit/action@v3.0.1
+          cache-dependency-path: backend/go.sum
+          cache: ${{ env.SERVER_CACHES != 'true' }}
+      # pre-commit builds golangci-lint from source for its hook. GitHub's
+      # runners keep that in GitHub's cache (pre-commit/action), ours in
+      # PRE_COMMIT_HOME on the server's disk.
+      - if: env.SERVER_CACHES != 'true'
+        uses: pre-commit/action@v3.0.1
+      - name: Run pre-commit
+        if: env.SERVER_CACHES == 'true'
+        run: |
+          python -m pip install pre-commit
+          pre-commit run --show-diff-on-failure --color=always --all-files
