@@ -949,9 +949,11 @@ impl<'a> Application<'a> {
             capturer.stop_capture();
         }
         if let Some(room_service) = self.room_service.as_ref() {
-            room_service
-                .local_camera_buffer_manager()
-                .set_previewing(false);
+            // Ending a call that was never joined (the caller hung up while
+            // it rang) has no local participant, so no camera to stop.
+            if let Some(local_camera) = room_service.local_camera_buffer_manager() {
+                local_camera.set_previewing(false);
+            }
             room_service.mute_camera_track();
         }
         if let Some(camera_window) = &mut self.camera_window {
@@ -2382,9 +2384,18 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                     }
                 };
 
+                let Some(local_camera) = room_service.local_camera_buffer_manager() else {
+                    log::error!("user_event: StartCamera: not in a room");
+                    if from_socket {
+                        let _ = self
+                            .socket
+                            .send(Message::StartCameraResult(Err("Not in a call".to_string())));
+                    }
+                    return;
+                };
+
                 // Turning the camera on shows a private preview first, unless
                 // it's already shared: switching devices keeps sharing.
-                let local_camera = room_service.local_camera_buffer_manager();
                 let already_shared = !local_camera.is_inactive() && !local_camera.is_previewing();
                 let preview = self.webcam_preview_enabled && !already_shared;
                 local_camera.set_previewing(preview);
@@ -2406,7 +2417,7 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                     capturer.start_capture(
                         device_name.as_deref(),
                         self.socket.clone(),
-                        room_service.local_camera_buffer_manager(),
+                        local_camera.clone(),
                         buffer_source,
                     )
                 };
@@ -2462,9 +2473,9 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
             UserEvent::CameraPreviewShare => {
                 log::info!("user_event: CameraPreviewShare");
                 if let Some(room_service) = self.room_service.as_ref() {
-                    room_service
-                        .local_camera_buffer_manager()
-                        .set_previewing(false);
+                    if let Some(local_camera) = room_service.local_camera_buffer_manager() {
+                        local_camera.set_previewing(false);
+                    }
                     room_service.unmute_camera_track();
                     room_service.send_participants_snapshot();
                 }
