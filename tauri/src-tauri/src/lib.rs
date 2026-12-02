@@ -43,6 +43,106 @@ const PING_SLEEP_SECS: u64 = 30;
 const PING_CORE_PROCESS_INTERVAL_SECS: u64 = 15;
 pub const CORNER_RADIUS: f64 = 12.0;
 
+/// The exit code of a Rust program that panicked.
+const PANIC_EXIT_CODE: i32 = 101;
+
+/// A core that dies again this soon after a restart isn't restarted, so one
+/// that crashes on startup can't loop.
+const MIN_CORE_RESTART_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// When the core was last restarted after dying.
+static LAST_CORE_RESTART: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// Forwards a core process's events to the frontend. The binary sets it, so a
+/// restarted core's events reach the frontend too.
+static CORE_EVENTS_FORWARDER: std::sync::OnceLock<
+    fn(std::sync::mpsc::Receiver<Message>, AppHandle),
+> = std::sync::OnceLock::new();
+
+/// Sets how core events reach the frontend, for cores started after a crash.
+pub fn set_core_events_forwarder(forwarder: fn(std::sync::mpsc::Receiver<Message>, AppHandle)) {
+    let _ = CORE_EVENTS_FORWARDER.set(forwarder);
+}
+
+/// Sends the core the user's settings, which it doesn't keep itself: on
+/// startup, and again for a core restarted after a crash.
+pub fn send_core_settings(
+    sender: &SocketSender,
+    app_state: &app_state::AppState,
+    app_data_dir: &std::path::Path,
+) {
+    let settings = app_state.user_settings();
+    let transcription = transcription::core_settings(app_data_dir, &settings);
+    let app_veil_bundle_ids = settings
+        .app_veil_applications
+        .into_iter()
+        .filter(|application| application.enabled)
+        .map(|application| application.bundle_id)
+        .collect();
+    let mut messages = vec![
+        Message::SetNoiseSuppression(settings.noise_cancellation_enabled),
+        Message::SetTranscription(transcription),
+        Message::SetShareSystemAudio(settings.share_system_audio),
+        Message::SetWebcamPreview(settings.webcam_preview),
+        Message::SetAutoMicVolume(settings.auto_mic_volume),
+        Message::SetAudioOutput(settings.audio_output),
+        Message::SetScreenShareResolution(settings.screen_share_resolution),
+        Message::SetScreenSharePickerMode(settings.screen_share_picker_mode),
+        Message::SetAppVeilBundleIds(app_veil_bundle_ids),
+        Message::ControllerDrawPersistChanged(app_state.controller_draw_persist()),
+    ];
+    if let Some(mode) = app_state.last_mode() {
+        messages.push(Message::LastModeChanged(mode));
+    }
+    messages.push(Message::SetTelemetryEnabled(settings.telemetry_enabled));
+    for message in messages {
+        if let Err(e) = sender.send(message) {
+            log::error!("send_core_settings: failed to send a setting: {e:?}");
+        }
+    }
+}
+
+/// Starts a new core in place of one that died, with the user's settings and
+/// its events forwarded, so calls work again without restarting Hopp.
+/// Returns false when the core can't or shouldn't be restarted.
+fn restart_core_process(app_handle: &AppHandle) -> bool {
+    {
+        let mut last_restart = LAST_CORE_RESTART.lock().unwrap();
+        if last_restart.is_some_and(|at| at.elapsed() < MIN_CORE_RESTART_INTERVAL) {
+            log::error!(
+                "restart_core_process: the core died again right after a restart, giving up"
+            );
+            return false;
+        }
+        *last_restart = Some(std::time::Instant::now());
+    }
+
+    let (_core_process, sender, mut event_socket) = match create_core_process(app_handle) {
+        Ok(core) => core,
+        Err(e) => {
+            log::error!("restart_core_process: failed to create the core process: {e:?}");
+            return false;
+        }
+    };
+    let app_data_dir = app_handle.path().app_data_dir().unwrap_or_default();
+
+    let data = app_handle.state::<Mutex<AppData>>();
+    let mut data = data.lock().unwrap();
+    if let Err(e) = sender.send(Message::LivekitServerUrl(data.livekit_server_url.clone())) {
+        log::error!("restart_core_process: failed to send the LiveKit server url: {e:?}");
+    }
+    send_core_settings(&sender, &data.app_state, &app_data_dir);
+    if let Some(forward_events) = CORE_EVENTS_FORWARDER.get().copied() {
+        let events = event_socket.take_events();
+        let app_handle = app_handle.clone();
+        std::thread::spawn(move || forward_events(events, app_handle));
+    }
+    data.sender = sender;
+    data.event_socket = event_socket;
+    log::info!("restart_core_process: core restarted");
+    true
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum CoreProcessCreationError {
     #[error("Failed to create socket")]
@@ -215,25 +315,28 @@ async fn show_stdout(mut receiver: Receiver<CommandEvent>, app_handle: AppHandle
                             // When hopp_core is terminated because capturing failed from the OS
                             // and couldn't be recovered, we restart it and say to the user to select
                             // a screen again.
-                            match create_core_process(&app_handle) {
-                                Err(_) => {
-                                    crash_msg = "Core process terminated because capturing failed from the OS and couldn't be recovered, please restart the app".to_string();
+                            crash_msg = if restart_core_process(&app_handle) {
+                                "Core process restarted because capturing failed from the OS and couldn't be recovered, please select screen again"
+                            } else {
+                                "Core process terminated because capturing failed from the OS and couldn't be recovered, please restart the app"
+                            }
+                            .to_string();
+                        } else if code == PANIC_EXIT_CODE {
+                            // A panic. Without a restart the app looks fine but
+                            // every call fails, so start a new core.
+                            sentry_utils::upload_logs_event("Core panicked".to_string());
+                            if restart_core_process(&app_handle) {
+                                crash_msg = "Hopp hit an error and restarted its call engine. If you were in a call, call again.".to_string();
+                                // A call's connection died with the old core: end it in the UI too.
+                                if let Err(e) = app_handle.emit("core_call_ended", ()) {
+                                    log::error!(
+                                        "show_stdout: Failed to emit core_call_ended: {e:?}"
+                                    );
                                 }
-                                Ok((_core_process, sender, event_socket)) => {
-                                    crash_msg = "Core process restarted because capturing failed from the OS and couldn't be recovered, please select screen again".to_string();
-
-                                    let data = app_handle.state::<Mutex<AppData>>();
-                                    let mut data = data.lock().unwrap();
-                                    if let Err(e) = sender.send(Message::LivekitServerUrl(
-                                        data.livekit_server_url.clone(),
-                                    )) {
-                                        log::error!(
-                                            "show_stdout: Failed to send livekit server url: {e:?}"
-                                        );
-                                    }
-                                    data.sender = sender;
-                                    data.event_socket = event_socket;
-                                }
+                            } else {
+                                crash_msg =
+                                    "Hopp hit an error in its call engine, please restart the app"
+                                        .to_string();
                             }
                         } else if code == 3 {
                             crash_msg = "Core process terminated because the event loop stopped responding, please restart the app".to_string();

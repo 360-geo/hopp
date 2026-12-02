@@ -1793,63 +1793,8 @@ fn main() {
             let core_events_rx = event_socket.take_events();
 
             let app_state = AppState::new(&app_data_dir);
-            let noise_suppression = app_state.user_settings().noise_cancellation_enabled;
-            if let Err(e) = sender.send(Message::SetNoiseSuppression(noise_suppression)) {
-                log::error!("Failed to send initial noise suppression setting: {e:?}");
-            }
-            let transcription = hopp::transcription::core_settings(&app_data_dir, &app_state.user_settings());
-            if let Err(e) = sender.send(Message::SetTranscription(transcription)) {
-                log::error!("Failed to send initial transcription settings: {e:?}");
-            }
-            let share_system_audio = app_state.user_settings().share_system_audio;
-            if let Err(e) = sender.send(Message::SetShareSystemAudio(share_system_audio)) {
-                log::error!("Failed to send initial share_system_audio: {e:?}");
-            }
-            let webcam_preview = app_state.user_settings().webcam_preview;
-            if let Err(e) = sender.send(Message::SetWebcamPreview(webcam_preview)) {
-                log::error!("Failed to send initial webcam_preview: {e:?}");
-            }
-            let auto_mic_volume = app_state.user_settings().auto_mic_volume;
-            if let Err(e) = sender.send(Message::SetAutoMicVolume(auto_mic_volume)) {
-                log::error!("Failed to send initial auto_mic_volume: {e:?}");
-            }
-            let audio_output = app_state.user_settings().audio_output;
-            if let Err(e) = sender.send(Message::SetAudioOutput(audio_output)) {
-                log::error!("Failed to send initial audio_output: {e:?}");
-            }
-            let screen_share_resolution = app_state.user_settings().screen_share_resolution;
-            if let Err(e) = sender.send(Message::SetScreenShareResolution(screen_share_resolution)) {
-                log::error!("Failed to send initial screen_share_resolution: {e:?}");
-            }
-            let screen_share_picker_mode = app_state.user_settings().screen_share_picker_mode;
-            if let Err(e) = sender.send(Message::SetScreenSharePickerMode(screen_share_picker_mode)) {
-                log::error!("Failed to send initial screen_share_picker_mode: {e:?}");
-            }
-            let app_veil_bundle_ids = app_state
-                .user_settings()
-                .app_veil_applications
-                .into_iter()
-                .filter(|application| application.enabled)
-                .map(|application| application.bundle_id)
-                .collect();
-            if let Err(e) = sender.send(Message::SetAppVeilBundleIds(app_veil_bundle_ids)) {
-                log::error!("Failed to send initial App Veil settings: {e:?}");
-            }
-            if let Err(e) = sender.send(Message::ControllerDrawPersistChanged(app_state.controller_draw_persist())) {
-                log::error!("Failed to send initial controller_draw_persist: {e:?}");
-            }
-            if let Some(mode) = app_state.last_mode() {
-                if let Err(e) = sender.send(Message::LastModeChanged(mode)) {
-                    log::error!("Failed to send initial last_mode: {e:?}");
-                }
-            }
-            {
-                let telemetry_enabled = app_state.user_settings().telemetry_enabled;
-                sentry_utils::set_telemetry_enabled(telemetry_enabled);
-                if let Err(e) = sender.send(Message::SetTelemetryEnabled(telemetry_enabled)) {
-                    log::error!("Failed to send initial telemetry_enabled: {e:?}");
-                }
-            }
+            hopp::send_core_settings(&sender, &app_state, &app_data_dir);
+            sentry_utils::set_telemetry_enabled(app_state.user_settings().telemetry_enabled);
             let data = Mutex::new(AppData::new(
                 sender,
                 event_socket,
@@ -1859,7 +1804,9 @@ fn main() {
             ));
             app.manage(data);
 
-            // Background thread to forward core events to the frontend
+            // Background thread to forward core events to the frontend, also
+            // for a core restarted after a crash.
+            hopp::set_core_events_forwarder(forward_core_events);
             let event_app_handle = app.handle().clone();
             std::thread::spawn(move || {
                 forward_core_events(core_events_rx, event_app_handle);
