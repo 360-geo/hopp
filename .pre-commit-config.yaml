@@ -29,4 +29,9 @@ repos:
     rev: v2.8.0
     hooks:
       - id: golangci-lint
+        # The Go on PATH. Left to itself pre-commit skips a Go installed
+        # under $HOME (as CI's setup-go is on our own runners) and builds
+        # golangci-lint with the newest Go, whose export data this
+        # golangci-lint can't read.
+        language_version: system
         entry: bash -c 'cd backend && golangci-lint run --timeout=5m --config ../.golangcli.yml'
