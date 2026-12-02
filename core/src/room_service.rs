@@ -898,13 +898,13 @@ impl RoomService {
         self.inner.participants.clone()
     }
 
-    /// Creates and sets a camera buffer manager for the local participant.
-    pub fn local_camera_buffer_manager(&self) -> Arc<VideoBufferManager> {
+    /// Returns the local participant's camera buffer manager, or `None` when
+    /// there's no room connected: the local participant only exists in one.
+    pub fn local_camera_buffer_manager(&self) -> Option<Arc<VideoBufferManager>> {
         let mut participants = self.inner.participants.write().unwrap();
-        let info = participants
+        participants
             .get_mut("local")
-            .expect("local participant info not found"); // This should never happen.
-        info.camera_buffers()
+            .map(|info| info.camera_buffers())
     }
 
     /// Returns the remote screen share buffer if available.
