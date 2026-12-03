@@ -2713,12 +2713,16 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                 log::info!("user_event: SetAutoMicVolume({enabled})");
                 self.audio_capturer.set_auto_volume(enabled);
             }
-            UserEvent::AdjustMicVolume(change_db) => {
-                if self.audio_capturer.is_capturing() {
+            UserEvent::AdjustMicVolume(step) => {
+                if self.audio_capturer.is_capturing() && self.audio_capturer.auto_volume_enabled() {
                     let device = self.audio_capturer.volume_device_name();
-                    match audio::input_volume::adjust_input_volume(device.as_deref(), change_db) {
+                    match audio::input_volume::adjust_input_volume(device.as_deref(), step.change_db)
+                    {
                         Ok(Some((before, after))) => log::info!(
-                            "Auto mic volume: {change_db:+.0} dB on {device:?}, {before:.2} -> {after:.2}"
+                            "Auto mic volume: {:+.0} dB on {device:?}, {before:.2} -> {after:.2} ({}, speech {:.1} dBFS)",
+                            step.change_db,
+                            step.reason,
+                            step.speech_dbfs,
                         ),
                         Ok(None) => log::debug!("Auto mic volume: {device:?} is at its limit"),
                         Err(e) => log::debug!("Auto mic volume: {e}"),
@@ -3531,8 +3535,8 @@ pub enum UserEvent {
         url: String,
         sender_name: String,
     },
-    /// The capture thread asks to move the microphone's input volume by this many dB.
-    AdjustMicVolume(f32),
+    /// Automatic mic volume asks to move the microphone's input volume.
+    AdjustMicVolume(audio::auto_volume::VolumeStep),
     DefaultInputDeviceChanged,
     AudioCaptureError,
     SetNoiseSuppression(bool),

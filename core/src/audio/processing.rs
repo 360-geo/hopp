@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use livekit::webrtc::native::apm::AudioProcessingModule;
 
 use super::denoiser::Denoiser;
@@ -12,11 +14,20 @@ const STREAM_DELAY_MS: i32 = 50;
 /// dropping out.
 const ATTEN_LIM_DB: f32 = 40.0;
 
+/// Played audio louder than this (RMS, about -50 dBFS) is the other side talking.
+const FAR_END_ACTIVE_RMS: f64 = 104.0;
+/// How long after the speakers play the mic may still pick it up: the
+/// output and input latency plus the room's echo.
+const ECHO_TAIL: Duration = Duration::from_millis(300);
+
 /// Echo cancellation for the microphone, shared with the speaker output, which
 /// feeds it what's played. Kept apart from the rest of the processing so the
 /// output callback never waits on noise suppression.
 pub struct CaptureProcessing {
     echo: AudioProcessingModule,
+    /// When the speakers last played the other side, so automatic microphone
+    /// volume can leave out what the mic hears then.
+    far_end_last_active: Option<Instant>,
 }
 
 impl Default for CaptureProcessing {
@@ -31,11 +42,19 @@ impl CaptureProcessing {
         if let Err(e) = echo.set_stream_delay_ms(STREAM_DELAY_MS) {
             log::warn!("CaptureProcessing: failed to set stream delay: {e:?}");
         }
-        Self { echo }
+        Self {
+            echo,
+            far_end_last_active: None,
+        }
     }
 
     /// Feeds one 10 ms mono frame of what the speakers play, for echo cancellation.
     pub fn process_reverse(&mut self, played: &[i16]) {
+        let mean_square =
+            played.iter().map(|&s| (s as f64).powi(2)).sum::<f64>() / played.len().max(1) as f64;
+        if mean_square > FAR_END_ACTIVE_RMS * FAR_END_ACTIVE_RMS {
+            self.far_end_last_active = Some(Instant::now());
+        }
         let mut played = played.to_vec();
         let _ = self.echo.process_reverse_stream(
             &mut played,
@@ -50,12 +69,19 @@ impl CaptureProcessing {
             self.echo
                 .process_stream(frame, MIXER_SAMPLE_RATE as i32, MIXER_NUM_CHANNELS as i32);
     }
+
+    /// Whether the speakers played the other side recently enough that the
+    /// mic may still be picking it up.
+    pub fn far_end_recently_active(&self) -> bool {
+        self.far_end_last_active
+            .is_some_and(|played| played.elapsed() < ECHO_TAIL)
+    }
 }
 
-/// The rest of the microphone processing, after echo cancellation, in
-/// WebRTC's order: noise suppression, then automatic gain. Gain control caps
-/// its gain so the noise floor stays low, so it has to measure the cleaned-up
-/// signal or it holds speech down.
+/// The rest of the microphone processing, after echo cancellation: noise
+/// suppression. There's no digital gain control: automatic microphone volume
+/// (`super::auto_volume`) sets the level with the macOS input volume, and a
+/// second controller after it only made the level pump.
 ///
 /// Noise suppression is DeepFilterNet (`Standard` and `High` differ in how
 /// much noise they may remove), or WebRTC's own suppressor if the model
@@ -63,7 +89,6 @@ impl CaptureProcessing {
 pub struct CaptureCleanup {
     denoiser: Option<Denoiser>,
     fallback_noise_suppression: AudioProcessingModule,
-    gain: AudioProcessingModule,
 }
 
 impl Default for CaptureCleanup {
@@ -88,7 +113,6 @@ impl CaptureCleanup {
         Self {
             denoiser,
             fallback_noise_suppression: AudioProcessingModule::new(false, false, false, true),
-            gain: AudioProcessingModule::new(false, true, false, false),
         }
     }
 
@@ -107,9 +131,6 @@ impl CaptureCleanup {
                 }
             }
         }
-        let _ =
-            self.gain
-                .process_stream(frame, MIXER_SAMPLE_RATE as i32, MIXER_NUM_CHANNELS as i32);
     }
 }
 
@@ -169,7 +190,7 @@ mod tests {
             .log10()
     }
 
-    /// Speech and pause levels over the second half, once gain control has settled.
+    /// Speech and pause levels over the second half, once noise suppression has adapted.
     fn speech_and_pause_dbfs(frames: &[Vec<i16>], voiced: &[bool]) -> (f64, f64) {
         let half = frames.len() / 2;
         let pick = |want_voiced: bool| {
@@ -236,32 +257,47 @@ mod tests {
     }
 
     #[test]
-    fn noise_suppression_lets_gain_control_lift_quiet_speech() {
+    fn noise_suppression_lowers_the_background_and_keeps_the_speech_level() {
         let (input, voiced) = quiet_voice_in_noise(1000);
         // WebRTC's suppressor, deterministic; DeepFilterNet has its own tests.
         let mut with_suppression = CaptureCleanup::with_denoiser(None);
         let mut without = CaptureCleanup::with_denoiser(None);
         let mut suppressed = input.clone();
-        let mut plain = input;
+        let mut plain = input.clone();
         for (suppressed, plain) in suppressed.iter_mut().zip(plain.iter_mut()) {
             with_suppression.process(suppressed, true);
             without.process(plain, false);
         }
 
+        // Without suppression nothing touches the level any more.
+        assert_eq!(plain, input);
         let (speech_on, pause_on) = speech_and_pause_dbfs(&suppressed, &voiced);
         let (speech_off, pause_off) = speech_and_pause_dbfs(&plain, &voiced);
-        // Measured: speech -22.8 vs -33.7 dBFS; speech-to-pause 11.6 vs 12.1 dB.
         assert!(
-            speech_on >= speech_off + 6.0,
-            "expected noise suppression to let speech be lifted by at least 6 dB: \
-             {speech_on:.1} vs {speech_off:.1} dBFS"
+            (speech_on - speech_off).abs() <= 3.0,
+            "expected speech to keep its level: {speech_on:.1} vs {speech_off:.1} dBFS"
         );
+        // Nothing lifts the pauses any more (gain control used to). How much
+        // quieter they get is the suppressor's business: DeepFilterNet has its
+        // own tests, WebRTC's takes off about 2 dB here.
         assert!(
-            speech_on - pause_on >= speech_off - pause_off - 2.0,
-            "expected speech to stand out from the pauses about as much: \
-             {:.1} vs {:.1} dB",
-            speech_on - pause_on,
-            speech_off - pause_off
+            pause_on < pause_off,
+            "expected the pauses to get quieter: {pause_on:.1} vs {pause_off:.1} dBFS"
         );
+    }
+
+    #[test]
+    fn knows_when_the_other_side_just_played() {
+        let mut processing = CaptureProcessing::new();
+        assert!(!processing.far_end_recently_active());
+        processing.process_reverse(&[0; FRAME_LEN]);
+        assert!(!processing.far_end_recently_active());
+        let voice: Vec<i16> = (0..FRAME_LEN)
+            .map(|i| ((i as f64 * 0.1).sin() * 3000.0) as i16)
+            .collect();
+        processing.process_reverse(&voice);
+        assert!(processing.far_end_recently_active());
+        processing.far_end_last_active = Some(Instant::now() - ECHO_TAIL);
+        assert!(!processing.far_end_recently_active());
     }
 }

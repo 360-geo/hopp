@@ -1037,6 +1037,7 @@ async fn room_service_commands(
                         audio_processor,
                         &audio_handle,
                         noise_suppression,
+                        event_loop_proxy.clone(),
                     )
                     .await
                     .map_err(|e| e.to_string())?;

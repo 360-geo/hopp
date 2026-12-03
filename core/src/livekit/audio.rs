@@ -11,7 +11,9 @@ use tokio::runtime::Handle as TokioHandle;
 use tokio::sync::mpsc;
 use tokio_stream::StreamExt;
 
+use crate::audio::auto_volume::{self, AutoVolume};
 use crate::audio::mixer::{AudioSource, MixerHandle, SharedProcessor, MIXER_SAMPLE_RATE};
+use crate::UserEvent;
 
 pub const LIVEKIT_SAMPLE_RATE: u32 = MIXER_SAMPLE_RATE;
 const AUDIO_MAX_BITRATE: u64 = 48_000;
@@ -40,6 +42,7 @@ impl AudioPublisher {
         processor: SharedProcessor,
         audio_handle: &TokioHandle,
         noise_suppression: Arc<AtomicBool>,
+        event_loop_proxy: winit::event_loop::EventLoopProxy<UserEvent>,
     ) -> Result<Self, String> {
         let audio_source_options = AudioSourceOptions {
             echo_cancellation: false,
@@ -83,6 +86,7 @@ impl AudioPublisher {
             processor,
             noise_suppression,
             muted.clone(),
+            event_loop_proxy,
         ));
 
         log::info!("AudioPublisher: audio track published ({}Hz)", sample_rate,);
@@ -122,10 +126,13 @@ async fn process_audio_samples(
     processor: SharedProcessor,
     noise_suppression: Arc<AtomicBool>,
     muted: Arc<AtomicBool>,
+    event_loop_proxy: winit::event_loop::EventLoopProxy<UserEvent>,
 ) {
-    // Noise suppression and gain run here, not under the processor's lock:
-    // the speaker output takes that lock, and must not wait on the model.
+    // Noise suppression runs here, not under the processor's lock: the
+    // speaker output takes that lock, and must not wait on the model.
     let mut cleanup = crate::audio::processing::CaptureCleanup::new();
+    // Judges the processed mic, so it only reacts to the user's own speech.
+    let mut auto_volume = AutoVolume::default();
     assert_eq!(
         sample_rate, MIXER_SAMPLE_RATE,
         "Mic capture sample rate must match APM rate"
@@ -180,11 +187,19 @@ async fn process_audio_samples(
         while buffer.len() >= samples_per_unit {
             chunk.copy_from_slice(&buffer[..samples_per_unit]);
             buffer.drain(..samples_per_unit);
-            processor.lock().cancel_echo(&mut chunk);
+            let raw_clipped = auto_volume::is_clipped(&chunk);
+            let far_end_active = {
+                let mut processor = processor.lock();
+                processor.cancel_echo(&mut chunk);
+                processor.far_end_recently_active()
+            };
             cleanup.process(&mut chunk, noise_suppression.load(Ordering::Relaxed));
             sent_level.record(&chunk);
             if !muted.load(Ordering::Relaxed) {
                 crate::transcription::transcriber::feed_local(&chunk);
+                if let Some(step) = auto_volume.push_frame(&chunk, raw_clipped, far_end_active) {
+                    let _ = event_loop_proxy.send_event(UserEvent::AdjustMicVolume(step));
+                }
             }
             capture_frame(&audio_source, &chunk, samples_per_unit, sample_rate).await;
         }
@@ -194,7 +209,7 @@ async fn process_audio_samples(
 }
 
 /// Tracks how loud the outgoing mic audio is after processing, to compare
-/// against other apps (and check that gain control does its job).
+/// against other apps (and check that automatic mic volume does its job).
 struct SentLevel {
     frames: u32,
     speech_frames: u32,
