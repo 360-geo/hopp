@@ -10,6 +10,7 @@ pub mod sounds;
 pub mod system_sleep;
 pub mod transcription;
 pub mod tray;
+pub mod updates;
 pub mod user_idle;
 
 use log::LevelFilter;

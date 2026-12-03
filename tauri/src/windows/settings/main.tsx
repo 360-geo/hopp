@@ -16,6 +16,7 @@ import {
   type ScreenSharePickerMode,
   type ScreenShareResolution,
   type TranscriptionModelProgress,
+  type UpdateChannel,
   type UserSettings,
 } from "@/core_payloads";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
@@ -254,6 +255,11 @@ function TranscriptionSettings({ settings, onChange }: { settings: UserSettings;
     </>
   );
 }
+
+const updateChannelItems: Array<{ id: UpdateChannel; title: string }> = [
+  { id: "stable", title: "Stable" },
+  { id: "beta", title: "Beta" },
+];
 
 const rowSelectClassName =
   "h-8 w-[220px] rounded-md border-gray-300 bg-white text-[13px] shadow-none dark:border-zinc-600 dark:bg-zinc-800";
@@ -785,6 +791,16 @@ function SettingsWindow() {
                     }}
                   />
                 )}
+                <SelectRow
+                  id="update-channel"
+                  title="Update channel"
+                  description="Beta gets new versions first, to try them before everyone else"
+                  value={settings.update_channel}
+                  items={updateChannelItems}
+                  onValueChange={(channel) => {
+                    typedInvoke("set_update_channel", { channel }).then(() => refetchSettings());
+                  }}
+                />
               </SettingsGroup>
 
               <SettingsGroup title="Privacy">

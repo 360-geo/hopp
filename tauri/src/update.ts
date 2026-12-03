@@ -1,63 +1,39 @@
-import { check, Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { typedInvoke } from "@/core_payloads";
 
-let pendingUpdate: Update | null = null;
+/** The version downloaded and ready to install, if any. */
+let downloadedVersion: string | null = null;
 
+/** The newer version on the update channel picked in Settings, or null. */
 export async function checkForUpdates() {
-  const update = await check();
-  if (update) {
-    console.debug(`found update ${update.version} from ${update.date} with notes ${update.body}`);
-  }
-  return update;
+  const version = await typedInvoke("check_for_update");
+  if (version !== downloadedVersion) downloadedVersion = null;
+  if (version) console.debug(`found update ${version}`);
+  return version;
 }
 
 export function hasPendingUpdate() {
-  return pendingUpdate !== null;
+  return downloadedVersion !== null;
 }
 
+/** Downloads what the last check found. */
 export async function downloadUpdateInBackground() {
-  if (pendingUpdate) return pendingUpdate;
-
-  const update = await check();
-  if (!update) return null;
-
-  await update.download();
-  pendingUpdate = update;
-  console.debug(`downloaded update ${update.version} in background`);
-  return update;
+  downloadedVersion = await typedInvoke("download_update");
+  if (downloadedVersion) console.debug(`downloaded update ${downloadedVersion} in background`);
+  return downloadedVersion;
 }
 
 export async function installAndRelaunch() {
-  if (!pendingUpdate) return false;
-
-  await pendingUpdate.install();
+  if (!downloadedVersion) return false;
+  if (!(await typedInvoke("install_update"))) return false;
+  downloadedVersion = null;
   console.debug("update installed");
   await relaunch();
   return true;
 }
 
 export async function downloadAndRelaunch() {
-  const update = await check();
-  if (update) {
-    let downloaded = 0;
-    let contentLength: number | undefined = 0;
-    await update.downloadAndInstall((event) => {
-      switch (event.event) {
-        case "Started":
-          contentLength = event.data.contentLength;
-          console.debug(`started downloading ${event.data.contentLength} bytes`);
-          break;
-        case "Progress":
-          downloaded += event.data.chunkLength;
-          console.debug(`downloaded ${downloaded} from ${contentLength}`);
-          break;
-        case "Finished":
-          console.debug("download finished");
-          break;
-      }
-    });
-
-    console.debug("update installed");
-    await relaunch();
-  }
+  if (!(await checkForUpdates())) return;
+  await downloadUpdateInBackground();
+  await installAndRelaunch();
 }

@@ -873,6 +873,45 @@ fn set_notify_when_alone(app: tauri::AppHandle, enabled: bool) {
 }
 
 #[tauri::command(async)]
+fn set_update_channel(app: tauri::AppHandle, channel: hopp::app_state::UpdateChannel) {
+    log::info!("set_update_channel: {channel:?}");
+    let data = app.state::<Mutex<AppData>>();
+    let mut data = data.lock().unwrap();
+    data.app_state
+        .update_user_setting(|s| s.update_channel = channel);
+}
+
+/// The newer version on the update channel picked in Settings, if any.
+#[tauri::command]
+async fn check_for_update(
+    app: tauri::AppHandle,
+    pending: tauri::State<'_, hopp::updates::PendingUpdate>,
+) -> Result<Option<String>, String> {
+    let channel = {
+        let data = app.state::<Mutex<AppData>>();
+        let data = data.lock().unwrap();
+        data.app_state.user_settings().update_channel
+    };
+    hopp::updates::check(&app, &pending, channel).await
+}
+
+/// Downloads the version the last check found; returns it once ready to install.
+#[tauri::command]
+async fn download_update(
+    pending: tauri::State<'_, hopp::updates::PendingUpdate>,
+) -> Result<Option<String>, String> {
+    hopp::updates::download(&pending).await
+}
+
+/// Installs the downloaded version; the frontend relaunches after.
+#[tauri::command]
+async fn install_update(
+    pending: tauri::State<'_, hopp::updates::PendingUpdate>,
+) -> Result<bool, String> {
+    hopp::updates::install(&pending).await
+}
+
+#[tauri::command(async)]
 fn set_auto_update_enabled(app: tauri::AppHandle, enabled: bool) {
     log::info!("set_auto_update_enabled: {enabled}");
     let data = app.state::<Mutex<AppData>>();
@@ -1803,6 +1842,7 @@ fn main() {
                 suppress_hide_on_call_end.clone(),
             ));
             app.manage(data);
+            app.manage(hopp::updates::PendingUpdate::default());
 
             // Background thread to forward core events to the frontend, also
             // for a core restarted after a crash.
@@ -2112,6 +2152,10 @@ fn main() {
             set_show_dock_icon_in_call,
             set_notify_when_alone,
             set_auto_update_enabled,
+            set_update_channel,
+            check_for_update,
+            download_update,
+            install_update,
             set_start_camera_on_call,
             set_start_mic_on_call,
             set_remote_control_enabled,

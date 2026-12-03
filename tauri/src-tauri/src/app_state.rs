@@ -3,6 +3,17 @@ use serde::{Deserialize, Serialize};
 pub use socket_lib::{ScreenSharePickerMode, ScreenShareResolution, StoredMode};
 use std::collections::HashSet;
 
+/// Which releases the app updates to.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateChannel {
+    /// Full releases only.
+    #[default]
+    Stable,
+    /// Pre-releases too, whichever is newest.
+    Beta,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct AppVeilApplication {
     pub bundle_id: String,
@@ -90,6 +101,8 @@ pub struct UserSettings {
     /// microphone at a steady level.
     #[serde(default = "default_true")]
     pub auto_mic_volume: bool,
+    #[serde(default)]
+    pub update_channel: UpdateChannel,
     /// Turning the camera on first shows a private preview, shared only after
     /// the user clicks Share.
     #[serde(default = "default_true")]
@@ -138,6 +151,7 @@ impl Default for UserSettings {
             notify_when_alone: true,
             audio_output: None,
             auto_mic_volume: true,
+            update_channel: UpdateChannel::Stable,
             webcam_preview: true,
             open_received_links: true,
             share_system_audio: false,

@@ -1,0 +1,65 @@
+name: "Update channels"
+
+# The beta channel's update feed. The `beta-channel` release holds a copy of
+# latest.json from the newest published release, pre-releases included, and
+# apps on the beta channel read it from there. The stable channel needs
+# nothing: it reads releases/latest directly.
+
+on:
+  release:
+    types: [published, edited, deleted]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-channels
+  cancel-in-progress: false
+
+jobs:
+  beta:
+    if: github.event_name == 'workflow_dispatch' || github.event.release.tag_name != 'beta-channel'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Find the newest release
+        id: newest
+        shell: bash
+        run: |
+          tags=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.draft | not) | select(any(.assets[]; .name == "latest.json")) | .tag_name')
+          newest=$(python3 -c '
+          import re, sys
+          def key(tag):
+              m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?", tag)
+              if not m:
+                  return None
+              pre = m.group(4)
+              # Semver: a pre-release sorts before its release; numeric parts
+              # compare as numbers and before alphanumeric ones.
+              parts = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split(".")) if pre else ()
+              return (int(m.group(1)), int(m.group(2)), int(m.group(3)), pre is None, parts)
+          tags = [t for t in sys.argv[1:] if key(t)]
+          print(max(tags, key=key) if tags else "")
+          ' $tags)
+          if [[ -z "$newest" ]]; then
+            echo "No published release with latest.json" >&2
+            exit 1
+          fi
+          echo "Newest release: $newest"
+          echo "tag=$newest" >> "$GITHUB_OUTPUT"
+
+      - name: Point the beta channel at it
+        shell: bash
+        run: |
+          mkdir feed
+          gh release download "${{ steps.newest.outputs.tag }}" --pattern latest.json --dir feed
+          if ! gh release view beta-channel >/dev/null 2>&1; then
+            gh release create beta-channel --prerelease --title "Beta channel" \
+              --notes "Update feed for Hopp's beta channel: latest.json from the newest release, pre-releases included. Kept up to date by the Update channels workflow; not a release to download."
+          fi
+          gh release upload beta-channel feed/latest.json --clobber
+          echo "Beta channel now serves ${{ steps.newest.outputs.tag }}"

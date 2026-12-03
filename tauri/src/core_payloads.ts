@@ -98,6 +98,9 @@ export interface InstalledApplication {
   icon_png: number[] | null;
 }
 
+/** "stable" takes full releases only; "beta" also takes pre-releases, whichever is newest. */
+export type UpdateChannel = "stable" | "beta";
+
 export interface UserSettings {
   call_feedback_popup: boolean;
   show_dock_icon_in_call: boolean;
@@ -122,6 +125,7 @@ export interface UserSettings {
   /** The speakers or headphones call audio plays on; null follows the system default output. */
   audio_output: string | null;
   auto_mic_volume: boolean;
+  update_channel: UpdateChannel;
   webcam_preview: boolean;
   open_received_links: boolean;
   share_system_audio: boolean;
@@ -253,6 +257,13 @@ export interface CommandMap {
   set_transcription_language: { args: { language: string }; return: void };
   open_transcripts_folder: { args: void; return: void };
   set_auto_update_enabled: { args: { enabled: boolean }; return: void };
+  set_update_channel: { args: { channel: UpdateChannel }; return: void };
+  /** The newer version on the user's update channel, or null. */
+  check_for_update: { args: void; return: string | null };
+  /** Downloads what the last check found; the version once ready to install. */
+  download_update: { args: void; return: string | null };
+  /** Installs the downloaded version; false when none is ready. */
+  install_update: { args: void; return: boolean };
   set_start_camera_on_call: { args: { enabled: boolean }; return: void };
   set_start_mic_on_call: { args: { enabled: boolean }; return: void };
   set_remote_control_enabled: { args: { enabled: boolean }; return: void };
