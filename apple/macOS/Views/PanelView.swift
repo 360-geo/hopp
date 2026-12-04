@@ -34,6 +34,11 @@ private struct SignedInView: View {
                     Banner(title: problem.title, detail: problem.reason, systemImage: problem.systemImage, tint: problem.tint)
                 }
                 CallCard()
+                ForEach(model.joinRequests) { request in
+                    JoinRequestView(request: request)
+                        .padding(10)
+                        .background(.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                }
                 if let call = model.callElsewhere, case .idle = model.callState {
                     ElsewhereCard(call: call)
                 }
@@ -89,6 +94,13 @@ private struct CallCard: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
+            }
+        case .asking(let id):
+            card(name: name(id), status: "Asking to join their call…") {
+                Button(role: .destructive) { model.hangUp() } label: {
+                    Label("Cancel", systemImage: "xmark")
+                }
+                .buttonStyle(.bordered)
             }
         case .connecting(let id):
             card(name: name(id), status: "Connecting…") {
@@ -220,14 +232,25 @@ private struct TeammateRow: View {
                 Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            Button {
-                model.call(teammate)
-            } label: {
-                Label("Call", systemImage: "phone.fill")
+            if teammate.isInCall {
+                Button {
+                    model.askToJoin(teammate)
+                } label: {
+                    Label("Ask to join", systemImage: "phone.arrow.down.left.fill")
+                }
+                .buttonStyle(.bordered)
+                .disabled(!canStart)
+                .help(canStart ? "Ask to join \(teammate.firstName)'s call" : status)
+            } else {
+                Button {
+                    model.call(teammate)
+                } label: {
+                    Label("Call", systemImage: "phone.fill")
+                }
+                .buttonStyle(.bordered)
+                .disabled(!canStart || !teammate.isActive)
+                .help(canStart && teammate.isActive ? "Call \(teammate.firstName)" : status)
             }
-            .buttonStyle(.bordered)
-            .disabled(!canCall)
-            .help(canCall ? "Call \(teammate.firstName)" : status)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
@@ -235,9 +258,9 @@ private struct TeammateRow: View {
         .onHover { hovering = $0 }
     }
 
-    /// Only someone who's online, while we're free and connected.
-    private var canCall: Bool {
-        guard model.connected, teammate.isActive else { return false }
+    /// While we're free and connected.
+    private var canStart: Bool {
+        guard model.connected else { return false }
         if case .idle = model.callState { return true }
         return false
     }
@@ -354,6 +377,46 @@ private struct SignInView: View {
         } catch {
             model.notice = "Signing in failed: \(error.localizedDescription)"
         }
+    }
+}
+
+// MARK: - Asking to join our call
+
+/// Someone asking to join our call: let them in, or not.
+struct JoinRequestView: View {
+    @Environment(MacModel.self) private var model
+    let request: JoinRequest
+
+    var body: some View {
+        let name = model.teammate(request.requesterID)?.name ?? "A teammate"
+        HStack(spacing: 12) {
+            Avatar(name: name, size: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.headline)
+                Text("wants to join your call").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Not now") { model.answer(request, letIn: false) }
+                .buttonStyle(.bordered)
+            Button("Let in") { model.answer(request, letIn: true) }
+                .buttonStyle(.borderedProminent)
+                .tint(.green)
+                .keyboardShortcut(.defaultAction)
+        }
+    }
+}
+
+/// The corner panel's list of them.
+struct JoinRequestsView: View {
+    @Environment(MacModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ForEach(model.joinRequests) { request in
+                JoinRequestView(request: request)
+            }
+        }
+        .padding(14)
     }
 }
 

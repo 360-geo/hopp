@@ -75,16 +75,36 @@ private struct TeammateRow: View {
                 Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            Button {
-                model.call(teammate)
-            } label: {
-                Image(systemName: "phone.fill")
+            if teammate.isInCall {
+                // Their call: ask the people in it to let us in.
+                Button {
+                    model.askToJoin(teammate)
+                } label: {
+                    Image(systemName: "phone.arrow.down.left.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.blue)
+                .disabled(!canStart)
+                .accessibilityLabel("Ask to join \(teammate.firstName)'s call")
+            } else {
+                Button {
+                    model.call(teammate)
+                } label: {
+                    Image(systemName: "phone.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.green)
+                .disabled(!teammate.isActive || !canStart)
+                .accessibilityLabel("Call \(teammate.name)")
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.green)
-            .disabled(!teammate.isActive || !model.connected)
-            .accessibilityLabel("Call \(teammate.name)")
         }
+    }
+
+    /// While connected and not in a call ourselves.
+    private var canStart: Bool {
+        guard model.connected else { return false }
+        if case .idle = model.callState { return true }
+        return false
     }
 
     /// Without a connection we don't know who's online.

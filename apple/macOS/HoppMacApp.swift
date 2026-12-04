@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var panel: MenuBarPanel?
     private var incomingPanel: IncomingCallPanel?
+    private var joinRequestsPanel: IncomingCallPanel?
     private var dockWanted: Set<String> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -42,6 +43,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel = MenuBarPanel(rootView: PanelView().environment(model))
         model.onIncomingCall = { [weak self] caller, callerID in
             self?.incomingCall(caller: caller, callerID: callerID)
+        }
+        model.onJoinRequestsChanged = { [weak self] requests in
+            self?.joinRequestsChanged(requests)
         }
         model.onDockIconWanted = { [weak self] wanted in
             self?.wantDockIcon(wanted, for: "viewer")
@@ -133,6 +137,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         incomingPanel?.orderOut(nil)
         incomingPanel = panel
+        panel.showInCorner()
+    }
+
+    /// People asking to join our call: a corner panel, like a call's.
+    private func joinRequestsChanged(_ requests: [JoinRequest]) {
+        guard !requests.isEmpty else {
+            joinRequestsPanel?.orderOut(nil)
+            joinRequestsPanel = nil
+            return
+        }
+        if let panel = joinRequestsPanel {
+            // Resized to the list, once SwiftUI has laid it out.
+            DispatchQueue.main.async { panel.showInCorner() }
+            return
+        }
+        let panel = IncomingCallPanel(rootView: JoinRequestsView().environment(model))
+        joinRequestsPanel = panel
         panel.showInCorner()
     }
 

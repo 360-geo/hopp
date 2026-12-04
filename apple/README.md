@@ -33,7 +33,9 @@ the first time it starts.
 
 ## Not there yet
 
-- iPhone: incoming calls while the app is closed (VoIP push), and
-  distribution (TestFlight, then a Custom App through Apple Business and Jamf).
-- Mac: rooms and invites, global shortcuts, idle status, the permissions
-  window, updates (Sparkle) and the release build.
+- iPhone: incoming calls while the app is closed (VoIP push), requests to
+  join our call while the app is in the background (they show on the call
+  screen), and distribution (TestFlight, then a Custom App through Apple
+  Business and Jamf).
+- Mac: rooms and invites, the permissions window, updates (Sparkle) and the
+  release build.

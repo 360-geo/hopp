@@ -36,6 +36,12 @@ final class MacModel {
     private(set) var coreProblem: String?
     /// A message to show once, such as why a call didn't go through.
     var notice: String?
+    /// People asking to join our call.
+    private(set) var joinRequests: [JoinRequest] = [] {
+        didSet { onJoinRequestsChanged?(joinRequests) }
+    }
+    /// The call state is (or just was) asking to join a call.
+    private var asking = false
 
     private let log = Logger(subsystem: "nl.360geo.hopp", category: "app")
     private var engine: HoppEngine?
@@ -54,6 +60,8 @@ final class MacModel {
 
     /// Shows or hides the incoming-call panel.
     var onIncomingCall: ((_ caller: Teammate?, _ callerID: String?) -> Void)?
+    /// Shows the people asking to join our call, or hides them (empty).
+    var onJoinRequestsChanged: (([JoinRequest]) -> Void)?
     /// The Dock icon: shown while viewing a teammate's screen, as Settings say.
     var onDockIconWanted: ((Bool) -> Void)?
 
@@ -192,6 +200,25 @@ final class MacModel {
         engine?.call(teammateId: teammate.id)
     }
 
+    /// Asks to join the call a teammate is in; whoever's in it lets us in.
+    func askToJoin(_ teammate: Teammate) {
+        guard connected else {
+            notice = CallFailure.notConnected.message
+            return
+        }
+        guard core.isRunning else {
+            notice = coreProblem ?? "Hopp's call engine isn't running."
+            return
+        }
+        engine?.askToJoin(teammateId: teammate.id)
+    }
+
+    /// Lets someone into our call, or not.
+    func answer(_ request: JoinRequest, letIn: Bool) {
+        joinRequests.removeAll { $0 == request }
+        engine?.answerJoinRequest(requesterId: request.requesterID, requestId: request.requestID, accept: letIn)
+    }
+
     func accept() { engine?.accept() }
     func reject() { engine?.reject() }
     func hangUp() { engine?.hangUp() }
@@ -251,7 +278,8 @@ final class MacModel {
             callStateChanged(to: state)
         case .callFailed(let failure):
             sounds.play(.unavailable)
-            notice = failure.message
+            notice = asking ? failure.messageAfterAsking : failure.message
+            asking = false
         case .callEnded:
             sounds.play(.callEnded)
         case .callMovedElsewhere:
@@ -268,12 +296,29 @@ final class MacModel {
             notice = message
         case .joinCall(let livekitURL, let audioToken, let videoToken):
             join(livekitURL: livekitURL, audioToken: audioToken, videoToken: videoToken)
+        case .joinRequested(let requesterId, let requestId):
+            let request = JoinRequest(requesterID: requesterId, requestID: requestId)
+            guard !joinRequests.contains(request) else { return }
+            sounds.play(.callAccepted)
+            joinRequests.append(request)
+            Task {
+                try? await Task.sleep(for: JoinRequest.lifetime)
+                joinRequests.removeAll { $0 == request }
+            }
+        case .joinRequestEnded(let requestId):
+            joinRequests.removeAll { $0.requestID == requestId }
         }
     }
 
     private func callStateChanged(to state: CallState) {
         let before = callState
         callState = state
+        // Kept through Idle: the failure that ends the asking comes after it.
+        switch state {
+        case .asking: asking = true
+        case .idle: break
+        default: asking = false
+        }
         switch state {
         case .idle:
             sounds.stop(.ringing)
@@ -287,6 +332,7 @@ final class MacModel {
             cameraOn = false
             sharingScreen = false
             callStartedAt = nil
+            joinRequests = []
             endCallActivity()
             hotKeys.unregisterAll()
             onDockIconWanted?(false)
@@ -295,6 +341,9 @@ final class MacModel {
             callElsewhere = nil
             // Ring only once their apps do (`call_ringing`).
             if ringing { sounds.play(.ringing, looping: true) }
+        case .asking:
+            callElsewhere = nil
+            sounds.play(.ringing, looping: true)
         case .incoming:
             sounds.play(.incomingCall, looping: true)
         case .connecting:

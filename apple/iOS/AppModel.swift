@@ -26,8 +26,13 @@ final class AppModel {
     private(set) var speakerOn = false
     /// Our call on another device, which this one can take over.
     private(set) var callElsewhere: CallElsewhere?
-    /// The next CallKit start is a take-over, not a call.
-    private var takingOver = false
+    /// What the next CallKit start is for.
+    private var nextStart: Start = .call
+    private enum Start { case call, takeOver, askToJoin }
+    /// The call state is (or just was) asking to join a call.
+    private var asking = false
+    /// People asking to join our call.
+    private(set) var joinRequests: [JoinRequest] = []
     /// A message to show once, such as why a call didn't go through.
     var notice: String?
 
@@ -151,6 +156,31 @@ final class AppModel {
         }
     }
 
+    /// Asks to join the call a teammate is in; whoever's in it lets us in.
+    func askToJoin(_ teammate: Teammate) {
+        guard connected else {
+            notice = CallFailure.notConnected.message
+            return
+        }
+        Task {
+            guard await AudioSession.microphoneAllowed() else {
+                notice = Self.microphoneNeeded
+                return
+            }
+            nextStart = .askToJoin
+            if await callKit.startCall(to: teammate.id, name: teammate.name) { return }
+            nextStart = .call
+            audio.activate()
+            engine?.askToJoin(teammateId: teammate.id)
+        }
+    }
+
+    /// Lets someone into our call, or not.
+    func answer(_ request: JoinRequest, letIn: Bool) {
+        joinRequests.removeAll { $0 == request }
+        engine?.answerJoinRequest(requesterId: request.requesterID, requestId: request.requestID, accept: letIn)
+    }
+
     /// Moves our call from another device (the computer) to this phone.
     func takeOverCall() {
         guard connected, let call = callElsewhere else { return }
@@ -160,9 +190,9 @@ final class AppModel {
                 return
             }
             let peerId = call.peerIds.first ?? ""
-            takingOver = true
+            nextStart = .takeOver
             if await callKit.startCall(to: peerId, name: teammate(peerId)?.name ?? describe(call)) { return }
-            takingOver = false
+            nextStart = .call
             audio.activate()
             takeOver()
         }
@@ -196,11 +226,12 @@ final class AppModel {
 
     func performCall(teammateId: String) {
         audio.prepare()
-        if takingOver {
-            takingOver = false
-            takeOver()
-        } else {
-            engine?.call(teammateId: teammateId)
+        let start = nextStart
+        nextStart = .call
+        switch start {
+        case .call: engine?.call(teammateId: teammateId)
+        case .takeOver: takeOver()
+        case .askToJoin: engine?.askToJoin(teammateId: teammateId)
         }
     }
 
@@ -259,7 +290,8 @@ final class AppModel {
         case .callStateChanged(let state):
             callStateChanged(to: state)
         case .callFailed(let failure):
-            notice = failure.message
+            notice = asking ? failure.messageAfterAsking : failure.message
+            asking = false
             // A call refused on the spot never left idle.
             if case .idle = callState {
                 callKit.ended()
@@ -281,11 +313,27 @@ final class AppModel {
             notice = message
         case .joinCall:
             break // only with external media, as on the Mac
+        case .joinRequested(let requesterId, let requestId):
+            let request = JoinRequest(requesterID: requesterId, requestID: requestId)
+            guard !joinRequests.contains(request) else { return }
+            joinRequests.append(request)
+            Task {
+                try? await Task.sleep(for: JoinRequest.lifetime)
+                joinRequests.removeAll { $0 == request }
+            }
+        case .joinRequestEnded(let requestId):
+            joinRequests.removeAll { $0.requestID == requestId }
         }
     }
 
     private func callStateChanged(to state: CallState) {
         callState = state
+        // Kept through Idle: the failure that ends the asking comes after it.
+        switch state {
+        case .asking: asking = true
+        case .idle: break
+        default: asking = false
+        }
         switch state {
         case .idle:
             callKit.ended()
@@ -293,7 +341,11 @@ final class AppModel {
             speakerOn = false
             participants = []
             callStartedAt = nil
+            joinRequests = []
         case .outgoing:
+            callElsewhere = nil
+            audio.play(.ringback)
+        case .asking:
             callElsewhere = nil
             audio.play(.ringback)
         case .incoming(let callerId):

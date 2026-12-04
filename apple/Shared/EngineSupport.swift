@@ -60,9 +60,29 @@ extension CallFailure {
         case .alreadyCalling: "Already calling them."
         case .trialEnded: "The trial has ended."
         case .noAnswer: "No answer."
+        case .notInCall: "Their call is over."
         case .media(let message): "The call failed: \(message)"
         }
     }
+
+    /// The same, after asking to join a call.
+    var messageAfterAsking: String {
+        switch self {
+        case .rejected: "They can't let you in right now."
+        case .noAnswer: "Nobody answered your request to join."
+        default: message
+        }
+    }
+}
+
+/// Someone asking to join the call we're in.
+struct JoinRequest: Identifiable, Hashable {
+    let requesterID: String
+    let requestID: String
+    var id: String { requestID }
+
+    /// How long it's shown, as long as the asker waits.
+    static let lifetime: Duration = .seconds(60)
 }
 
 /// What the app says while the connection to the server is down.

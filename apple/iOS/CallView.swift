@@ -16,6 +16,9 @@ struct CallView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
+            ForEach(model.joinRequests) { request in
+                JoinRequestRow(request: request)
+            }
             controls
         }
         .padding(32)
@@ -25,7 +28,7 @@ struct CallView: View {
     private var peerId: String? {
         switch model.callState {
         case .idle: return nil
-        case .outgoing(let id, _), .incoming(let id), .connecting(let id): return id
+        case .outgoing(let id, _), .asking(let id), .incoming(let id), .connecting(let id): return id
         case .active(let id, _): return id
         }
     }
@@ -40,6 +43,7 @@ struct CallView: View {
         case .idle: Text("")
         // Ringing once the server confirmed their apps ring.
         case .outgoing(_, let ringing): Text(ringing ? "Ringing…" : "Calling…")
+        case .asking: Text("Asking to join…")
         case .incoming: Text("Incoming call")
         case .connecting: Text("Connecting…")
         case .active:
@@ -69,7 +73,7 @@ struct CallView: View {
                 speaker
                 RoundButton(systemImage: "phone.down.fill", label: "End", tint: .red) { model.hangUp() }
             }
-        case .outgoing, .connecting:
+        case .outgoing, .asking, .connecting:
             // The speaker from the start, for the ringing too.
             HStack(spacing: 60) {
                 speaker
@@ -85,6 +89,31 @@ struct CallView: View {
                     label: "Speaker",
                     tint: model.speakerOn ? .white : .gray,
                     foreground: model.speakerOn ? .black : .white) { model.setSpeaker(!model.speakerOn) }
+    }
+}
+
+/// Someone asking to join our call: let them in, or not.
+private struct JoinRequestRow: View {
+    @Environment(AppModel.self) private var model
+    let request: JoinRequest
+
+    var body: some View {
+        let name = model.teammate(request.requesterID)?.name ?? "A teammate"
+        HStack(spacing: 12) {
+            Avatar(name: name, size: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.subheadline.weight(.semibold))
+                Text("wants to join").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Not now") { model.answer(request, letIn: false) }
+                .buttonStyle(.bordered)
+            Button("Let in") { model.answer(request, letIn: true) }
+                .buttonStyle(.borderedProminent)
+                .tint(.green)
+        }
+        .padding(12)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
