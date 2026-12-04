@@ -58,7 +58,7 @@ build() { # rust target, libwebrtc build
   local webrtc
   webrtc="$(scripts/fetch-webrtc.sh "$2")"
   echo "build-apple: building for $1 ($profile)" >&2
-  LK_CUSTOM_WEBRTC="$webrtc" cargo build "${cargo_profile[@]}" --lib --target "$1"
+  LK_CUSTOM_WEBRTC="$webrtc" cargo build ${cargo_profile[@]+"${cargo_profile[@]}"} --lib --target "$1"
 }
 libraries=()
 if wants device; then
@@ -71,7 +71,7 @@ if wants simulator; then
 fi
 if wants macos; then
   echo "build-apple: building for aarch64-apple-darwin ($profile, signalling only)" >&2
-  cargo build "${cargo_profile[@]}" --lib --target aarch64-apple-darwin --no-default-features
+  cargo build ${cargo_profile[@]+"${cargo_profile[@]}"} --lib --target aarch64-apple-darwin --no-default-features
   libraries+=("$target_dir/aarch64-apple-darwin/$profile/libhopp_engine.a")
 fi
 

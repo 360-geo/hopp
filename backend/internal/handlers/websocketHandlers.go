@@ -48,7 +48,7 @@ type lockedConn struct {
 func (c *lockedConn) WriteMessage(messageType int, data []byte) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	_ = c.Conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
+	_ = c.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
 	return c.Conn.WriteMessage(messageType, data)
 }
 
