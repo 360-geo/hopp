@@ -22,6 +22,8 @@ pub(crate) enum CallEvent {
     Participants(Vec<String>),
     /// The room is gone: the network dropped for good, or the server closed it.
     Disconnected,
+    /// We joined from another device (the same identity): the call goes on there.
+    MovedElsewhere,
 }
 
 pub(crate) struct ActiveCall {
@@ -91,7 +93,11 @@ impl ActiveCall {
                     }
                     RoomEvent::Disconnected { reason } => {
                         log::info!("call: room disconnected: {reason:?}");
-                        on_event(CallEvent::Disconnected);
+                        on_event(if reason == livekit::DisconnectReason::DuplicateIdentity {
+                            CallEvent::MovedElsewhere
+                        } else {
+                            CallEvent::Disconnected
+                        });
                         break;
                     }
                     _ => {}

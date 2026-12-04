@@ -18,6 +18,22 @@ struct TeammatesView: View {
                         }
                     }
                 }
+                if let call = model.callElsewhere, case .idle = model.callState {
+                    Section {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Label("In a call on another device", systemImage: "laptopcomputer.and.iphone")
+                                    .font(.subheadline.weight(.semibold))
+                                Text(model.describe(call)).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Take over") { model.takeOverCall() }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.green)
+                                .disabled(!model.connected)
+                        }
+                    }
+                }
                 Section("Teammates") {
                     ForEach(model.teammates, id: \.id) { teammate in
                         TeammateRow(teammate: teammate)

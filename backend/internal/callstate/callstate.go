@@ -198,6 +198,21 @@ func (t *Tracker) GetUserRoom(ctx context.Context, userID string) (string, bool,
 	return "", false, nil
 }
 
+// RoomMembers returns who is in roomName, by user id, as the snapshot has it.
+func (t *Tracker) RoomMembers(ctx context.Context, roomName string) ([]string, error) {
+	t.mu.Lock()
+	snap, err := t.readSnapshot(ctx)
+	t.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	room, ok := snap.Rooms[roomName]
+	if !ok {
+		return nil, nil
+	}
+	return slices.Clone(room.UserIDs), nil
+}
+
 // AddCallRoom adds a validated room with the given members to the snapshot
 // (used by explicit, client-driven events like accepting a call). Returns
 // whether the snapshot changed.

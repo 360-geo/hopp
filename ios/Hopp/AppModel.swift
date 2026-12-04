@@ -24,6 +24,10 @@ final class AppModel {
     private(set) var participants: [String] = []
     private(set) var callStartedAt: Date?
     private(set) var speakerOn = false
+    /// Our call on another device, which this one can take over.
+    private(set) var callElsewhere: CallElsewhere?
+    /// The next CallKit start is a take-over, not a call.
+    private var takingOver = false
     /// A message to show once, such as why a call didn't go through.
     var notice: String?
 
@@ -106,9 +110,21 @@ final class AppModel {
                 if a.isActive != b.isActive { return a.isActive }
                 return a.firstName.localizedCaseInsensitiveCompare(b.firstName) == .orderedAscending
             }
+            if case .idle = callState {
+                callElsewhere = try await engine.callElsewhere()
+            } else {
+                callElsewhere = nil
+            }
         } catch {
             print("refresh failed: \(error)")
         }
+    }
+
+    /// "With Jan", "In Watercooler": who our call elsewhere is with.
+    func describe(_ call: CallElsewhere) -> String {
+        if let room = call.roomName { return "In \(room)" }
+        let names = call.peerIds.compactMap { teammate($0)?.firstName }
+        return names.isEmpty ? "In a call" : "With \(names.formatted(.list(type: .and)))"
     }
 
     func teammate(_ id: String) -> Teammate? {
@@ -132,9 +148,26 @@ final class AppModel {
                 notice = Self.microphoneNeeded
                 return
             }
-            if await callKit.startCall(to: teammate) { return }
+            if await callKit.startCall(to: teammate.id, name: teammate.name) { return }
             audio.activate()
             engine?.call(teammateId: teammate.id)
+        }
+    }
+
+    /// Moves our call from another device (the computer) to this phone.
+    func takeOverCall() {
+        guard connected, let call = callElsewhere else { return }
+        Task {
+            guard await AudioSession.microphoneAllowed() else {
+                notice = Self.microphoneNeeded
+                return
+            }
+            let peerId = call.peerIds.first ?? ""
+            takingOver = true
+            if await callKit.startCall(to: peerId, name: teammate(peerId)?.name ?? describe(call)) { return }
+            takingOver = false
+            audio.activate()
+            takeOver()
         }
     }
 
@@ -166,7 +199,26 @@ final class AppModel {
 
     func performCall(teammateId: String) {
         audio.prepare()
-        engine?.call(teammateId: teammateId)
+        if takingOver {
+            takingOver = false
+            takeOver()
+        } else {
+            engine?.call(teammateId: teammateId)
+        }
+    }
+
+    private func takeOver() {
+        callElsewhere = nil
+        Task {
+            do {
+                try await engine?.takeOverCall()
+            } catch {
+                notice = "Couldn't take over the call: \(error)"
+                callKit.ended()
+                audio.callEnded()
+                await refresh()
+            }
+        }
     }
 
     /// Picks up, if the microphone may be used; `done(false)` declines.
@@ -218,6 +270,9 @@ final class AppModel {
             }
         case .callEnded:
             break
+        case .callMovedElsewhere:
+            notice = "The call continues on your other device."
+            Task { await refresh() }
         case .teammatesChanged:
             Task { await refresh() }
         case .participantsChanged(let names):
@@ -240,6 +295,7 @@ final class AppModel {
             participants = []
             callStartedAt = nil
         case .outgoing:
+            callElsewhere = nil
             audio.play(.ringback)
         case .incoming(let callerId):
             let name = teammate(callerId)?.name ?? "Teammate"

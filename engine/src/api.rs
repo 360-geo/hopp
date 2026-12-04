@@ -1,9 +1,10 @@
 //! The backend's REST API (`backend/api-files/openapi.yaml`) and its URLs.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use reqwest::StatusCode;
+use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use url::Url;
@@ -37,6 +38,24 @@ pub struct Teammate {
     pub is_idle: bool,
 }
 
+/// Someone's call, as the server sees it: who else is in it.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct CallPresence {
+    #[serde(default, rename = "peerIds")]
+    pub(crate) peer_ids: Vec<String>,
+    #[serde(default, rename = "roomName")]
+    pub(crate) room_name: Option<String>,
+}
+
+/// The LiveKit tokens for joining a call.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct CallTokens {
+    #[serde(rename = "audioToken")]
+    pub(crate) audio_token: String,
+    /// The other side's user id.
+    pub(crate) participant: String,
+}
+
 #[derive(Clone)]
 pub(crate) struct Api {
     inner: Arc<ApiInner>,
@@ -48,6 +67,8 @@ struct ApiInner {
     http: reqwest::Client,
     token: Mutex<Option<String>>,
     livekit_url: Mutex<Option<String>>,
+    /// The signed-in user's id, once known.
+    user_id: Mutex<Option<String>>,
 }
 
 impl Api {
@@ -71,12 +92,15 @@ impl Api {
                 http,
                 token: Mutex::new(None),
                 livekit_url: Mutex::new(None),
+                user_id: Mutex::new(None),
             }),
         })
     }
 
     pub(crate) fn set_token(&self, token: Option<String>) {
         *self.inner.token.lock() = token;
+        // Maybe someone else now.
+        *self.inner.user_id.lock() = None;
     }
 
     pub(crate) fn token(&self) -> Option<String> {
@@ -106,7 +130,47 @@ impl Api {
     }
 
     pub(crate) async fn profile(&self) -> Result<Profile, EngineError> {
-        self.get("api/auth/user").await
+        let profile: Profile = self.get("api/auth/user").await?;
+        *self.inner.user_id.lock() = Some(profile.id.clone());
+        Ok(profile)
+    }
+
+    pub(crate) async fn user_id(&self) -> Result<String, EngineError> {
+        if let Some(id) = self.inner.user_id.lock().clone() {
+            return Ok(id);
+        }
+        Ok(self.profile().await?.id)
+    }
+
+    /// Who's in a call right now, by user id: the team and us.
+    pub(crate) async fn calls_presence(
+        &self,
+    ) -> Result<HashMap<String, CallPresence>, EngineError> {
+        #[derive(Deserialize)]
+        struct Response {
+            #[serde(default)]
+            presence: HashMap<String, CallPresence>,
+        }
+        let Response { presence } = self.get("api/auth/calls/presence").await?;
+        Ok(presence)
+    }
+
+    /// Joins `user_id`'s call. Our own takes it over from our other device.
+    pub(crate) async fn join_call(&self, user_id: &str) -> Result<CallTokens, EngineError> {
+        self.send(Method::POST, self.join_call_url(user_id)).await
+    }
+
+    fn join_call_url(&self, user_id: &str) -> Url {
+        let mut url = self
+            .inner
+            .base
+            .join("api/auth/call/join/")
+            .expect("static path");
+        url.path_segments_mut()
+            .expect("an http url")
+            .pop_if_empty()
+            .push(user_id);
+        url
     }
 
     pub(crate) async fn teammates(&self) -> Result<Vec<Teammate>, EngineError> {
@@ -128,12 +192,16 @@ impl Api {
     }
 
     async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, EngineError> {
-        let token = self.token().ok_or(EngineError::NotSignedIn)?;
         let url = self.inner.base.join(path).expect("static path");
+        self.send(Method::GET, url).await
+    }
+
+    async fn send<T: DeserializeOwned>(&self, method: Method, url: Url) -> Result<T, EngineError> {
+        let token = self.token().ok_or(EngineError::NotSignedIn)?;
         let response = self
             .inner
             .http
-            .get(url)
+            .request(method, url)
             .bearer_auth(token)
             .send()
             .await
@@ -223,5 +291,25 @@ mod tests {
         );
         assert_eq!(token_from_callback("https://evil.example/?token=x"), None);
         assert_eq!(token_from_callback("hopp:///authenticate"), None);
+    }
+
+    #[test]
+    fn joins_a_call_by_user_id() {
+        let api = Api::new("hopp.example.com").unwrap();
+        assert_eq!(
+            api.join_call_url("usr_1").as_str(),
+            "https://hopp.example.com/api/auth/call/join/usr_1"
+        );
+    }
+
+    #[test]
+    fn reads_calls_presence() {
+        let presence: HashMap<String, CallPresence> = serde_json::from_str(
+            r#"{"usr_1":{"peerIds":["usr_2"]},"usr_3":{"peerIds":["usr_4","usr_5"],"roomName":"Watercooler"}}"#,
+        )
+        .unwrap();
+        assert_eq!(presence["usr_1"].peer_ids, ["usr_2"]);
+        assert_eq!(presence["usr_1"].room_name, None);
+        assert_eq!(presence["usr_3"].room_name.as_deref(), Some("Watercooler"));
     }
 }

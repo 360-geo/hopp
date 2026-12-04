@@ -33,10 +33,10 @@ final class CallKitBridge: NSObject {
 
     // MARK: The app asks
 
-    /// Starts an outgoing call; iOS then calls `performCall`.
-    func startCall(to teammate: Teammate) async -> Bool {
+    /// Starts an outgoing call (or a take-over) with `peerId`; iOS then calls `performCall`.
+    func startCall(to peerId: String, name: String) async -> Bool {
         let uuid = UUID()
-        let handle = CXHandle(type: .generic, value: teammate.id)
+        let handle = CXHandle(type: .generic, value: peerId)
         current = (uuid, true)
         do {
             try await controller.request(CXTransaction(action: CXStartCallAction(call: uuid, handle: handle)))
@@ -45,7 +45,7 @@ final class CallKitBridge: NSObject {
             if current?.uuid == uuid { current = nil }
             return false
         }
-        provider.reportCall(with: uuid, updated: update(handle: handle, name: teammate.name))
+        provider.reportCall(with: uuid, updated: update(handle: handle, name: name))
         return true
     }
 

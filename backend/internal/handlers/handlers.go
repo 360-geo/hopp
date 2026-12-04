@@ -1336,6 +1336,22 @@ func (h *AuthHandler) JoinCall(c echo.Context) error {
 	}
 	tokens.Participant = targetUserID
 
+	// Joining our own call takes it over from our other device (phone or
+	// computer): LiveKit drops that one, as it's the same identity. The other
+	// side is whoever else is in the call.
+	if targetUserID == user.ID {
+		members, err := h.CallState.RoomMembers(c.Request().Context(), roomName)
+		if err != nil {
+			c.Logger().Warnf("JoinCall: reading the members of %s: %v", roomName, err)
+		}
+		for _, member := range members {
+			if member != user.ID {
+				tokens.Participant = member
+				break
+			}
+		}
+	}
+
 	// If the room name corresponds to a DB room, include it in the response
 	// so the frontend can set isRoomCall/room in its call state.
 	room, err := models.GetRoomByID(h.DB, roomName)

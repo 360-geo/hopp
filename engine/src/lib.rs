@@ -118,6 +118,8 @@ pub enum EngineEvent {
     },
     /// A call that was going on (or ringing) ended.
     CallEnded,
+    /// The call went on on another of our devices, which took it over.
+    CallMovedElsewhere,
     /// Someone came online or went into or out of a call: fetch teammates again.
     TeammatesChanged,
     /// The names of the others in the call.
@@ -129,6 +131,15 @@ pub enum EngineEvent {
     ServerError {
         message: String,
     },
+}
+
+/// Our call on another device.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CallElsewhere {
+    /// The others in it, by user id.
+    pub peer_ids: Vec<String>,
+    /// For a call in one of the team's rooms.
+    pub room_name: Option<String>,
 }
 
 /// The app's side: gets the engine's events, on the engine's threads.
@@ -228,6 +239,54 @@ impl HoppEngine {
         let api = self.inner.api.clone();
         let result = self.inner.run(async move { api.teammates().await }).await;
         self.inner.check_session(result)
+    }
+
+    /// Our call on another device (the desktop app, say), which this one can
+    /// take over; `None` when we're not in a call, or in it here.
+    pub async fn call_elsewhere(&self) -> Result<Option<CallElsewhere>, EngineError> {
+        if self.call_state() != CallState::Idle {
+            return Ok(None);
+        }
+        let api = self.inner.api.clone();
+        let result = self
+            .inner
+            .run(async move {
+                let me = api.user_id().await?;
+                let mut presence = api.calls_presence().await?;
+                Ok(presence.remove(&me))
+            })
+            .await;
+        Ok(self.inner.check_session(result)?.map(|call| CallElsewhere {
+            peer_ids: call.peer_ids,
+            room_name: call.room_name.filter(|name| !name.is_empty()),
+        }))
+    }
+
+    /// Moves our call from another device to this one. The call then goes
+    /// through `Connecting` to `Active` here, and ends on the other device.
+    pub async fn take_over_call(&self) -> Result<(), EngineError> {
+        let api = self.inner.api.clone();
+        let result = self
+            .inner
+            .run(async move {
+                let me = api.user_id().await?;
+                let tokens = api.join_call(&me).await?;
+                // Servers before the take-over name us as the other side.
+                let peer = if tokens.participant == me {
+                    let presence = api.calls_presence().await?;
+                    presence
+                        .get(&me)
+                        .and_then(|call| call.peer_ids.iter().find(|id| **id != me).cloned())
+                        .unwrap_or(tokens.participant)
+                } else {
+                    tokens.participant
+                };
+                Ok((tokens.audio_token, peer))
+            })
+            .await;
+        let (audio_token, peer) = self.inner.check_session(result)?;
+        self.inner.take_over(audio_token, peer);
+        Ok(())
     }
 
     pub fn connection_state(&self) -> ConnectionState {
@@ -829,7 +888,31 @@ impl Inner {
                 self.emit([EngineEvent::ParticipantsChanged { names }])
             }
             CallEvent::Disconnected => self.end_call_locally(true),
+            CallEvent::MovedElsewhere => {
+                // Not a hang-up: the other side stays in the call with us.
+                self.end_call_locally(false);
+                self.emit([EngineEvent::CallMovedElsewhere]);
+            }
         }
+    }
+
+    /// Joins our own call, which runs on another of our devices; LiveKit then
+    /// drops that one (the same identity), which sees `MovedElsewhere`.
+    fn take_over(self: &Arc<Self>, audio_token: String, peer_id: String) {
+        let event = {
+            let mut state = self.state.lock();
+            if state.call != CallState::Idle {
+                log::warn!("engine: not taking over a call while in {:?}", state.call);
+                return;
+            }
+            let event = state.transition(CallState::Connecting {
+                peer_id: peer_id.clone(),
+            });
+            state.awaiting_tokens = true;
+            event
+        };
+        self.emit([event]);
+        self.on_call_tokens(audio_token, peer_id);
     }
 
     // ---- Timers ----
