@@ -8,6 +8,9 @@ import { HiMagnifyingGlass } from "react-icons/hi2";
 import { useAPI } from "@/services/query";
 import useStore from "@/store/store";
 import { format, isToday } from "date-fns";
+import { Button } from "./button";
+import { useJoinCall } from "@/lib/hooks";
+import { HiPhoneArrowDownLeft } from "react-icons/hi2";
 
 interface ParticipantsProps {
   teammates: components["schemas"]["BaseUser"][];
@@ -44,6 +47,19 @@ export const Participants = ({ teammates }: ParticipantsProps) => {
   const callsPresence = useStore((state) => state.callsPresence);
   const socketConnected = useStore((state) => state.socketConnected);
   const socketProblem = useStore((state) => state.socketProblem);
+  const currentUser = useStore((state) => state.user);
+  const inACall = useStore((state) => state.callTokens !== null);
+  const joinOngoingCall = useJoinCall();
+  // Our call on another device (the phone), which this computer can take over.
+  const ownCallElsewhere = currentUser && !inACall ? callsPresence?.[currentUser.id] : undefined;
+  const ownCallDescription = (() => {
+    if (!ownCallElsewhere) return "";
+    if (ownCallElsewhere.roomName) return `In ${ownCallElsewhere.roomName}`;
+    const names = (ownCallElsewhere.peerIds ?? [])
+      .map((id) => teammates.find((teammate) => teammate.id === id)?.first_name)
+      .filter(Boolean);
+    return names.length > 0 ? `With ${names.join(", ")}` : "In a call";
+  })();
   const missedCalls = useStore((state) => state.missedCalls);
   const clearMissedCalls = useStore((state) => state.clearMissedCalls);
   // One row per caller, most recent first: "2 missed calls, last at 14:32".
@@ -101,6 +117,27 @@ export const Participants = ({ teammates }: ParticipantsProps) => {
           <div>
             {socketProblem[0]?.toUpperCase() + socketProblem.slice(1)}. Reconnecting… Calls can't go through until then.
           </div>
+        </div>
+      )}
+
+      {ownCallElsewhere && currentUser && (
+        <div
+          className="flex flex-row items-center justify-between gap-2 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300"
+          style={{ width: "99%" }}
+        >
+          <div className="min-w-0">
+            <div className="font-medium">You're in a call on another device</div>
+            <div className="truncate">{ownCallDescription}</div>
+          </div>
+          <Button
+            variant="gradient-white"
+            onClick={() => joinOngoingCall(currentUser.id)}
+            disabled={!socketConnected}
+            className="px-3.5 w-auto h-7 flex flex-row items-center gap-1.5 text-slate-600 dark:text-zinc-200"
+          >
+            <HiPhoneArrowDownLeft className="size-3" />
+            Take over
+          </Button>
         </div>
       )}
 

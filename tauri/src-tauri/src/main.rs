@@ -1563,6 +1563,12 @@ fn forward_core_events(events_rx: std_mpsc::Receiver<Message>, app: tauri::AppHa
                     log::error!("forward_core_events: failed to emit camera failed: {e:?}");
                 }
             }
+            Message::CallMovedElsewhere => {
+                log::info!("forward_core_events: call moved to another device");
+                if let Err(e) = app.emit("core_call_moved_elsewhere", &()) {
+                    log::error!("forward_core_events: failed to emit call moved elsewhere: {e:?}");
+                }
+            }
             Message::CallEnded => {
                 log::info!("forward_core_events: call ended");
                 let data = app.state::<Mutex<AppData>>();

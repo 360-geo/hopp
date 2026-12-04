@@ -284,6 +284,9 @@ pub enum Message {
     ParticipantsSnapshot(Vec<CoreParticipantState>),
     RoleChange(CoreRoleEvent),
     CallEnded, // When call ends from a participant's side in Camera or Screen sharing window.
+    /// We joined this call from another device (the phone), which took it
+    /// over: the call ends here without hanging up. `CallEnded` follows.
+    CallMovedElsewhere,
     RoomConnectionFailed(String),
     /// App Veil could not be initialized; protected apps may be visible while sharing.
     AppVeilFailed(String),

@@ -1707,6 +1707,15 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                     }
                 }
             }
+            UserEvent::CallMovedElsewhere => {
+                log::info!("user_event: the call continues on another of our devices");
+                // First, so the app leaves the call without hanging up when
+                // the CallEnded of the teardown below reaches it.
+                if let Err(e) = self.socket.send(Message::CallMovedElsewhere) {
+                    log::error!("user_event: Error sending CallMovedElsewhere: {e:?}");
+                }
+                let _ = self.event_loop_proxy.send_event(UserEvent::CallEnd);
+            }
             UserEvent::CallEnd => {
                 log::info!("user_event: CallEnd");
                 transcription::transcriber::stop();
@@ -3449,6 +3458,8 @@ pub enum UserEvent {
     HangProtection,
     CallStart(CallStartMessage),
     CallEnd,
+    /// Our other device joined the call with our identity, so LiveKit dropped us.
+    CallMovedElsewhere,
     ScreenShare(ScreenShareMessage),
     StopScreenShare,
     RequestRedraw,

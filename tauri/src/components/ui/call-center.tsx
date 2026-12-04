@@ -88,6 +88,20 @@ export function CallCenter() {
     };
   }, []);
 
+  // Our other device (the phone) took the call over: leave it here without
+  // hanging up on the others. The core's call_ended that follows finds no call.
+  useEffect(() => {
+    const unlisten = listen("core_call_moved_elsewhere", () => {
+      const { callTokens, setCallTokens } = useStore.getState();
+      if (!callTokens) return;
+      setCallTokens(null);
+      toast.success("Your call continues on your other device");
+    });
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, []);
+
   useEffect(() => {
     const unlisten = listen("core_room_connection_failed", () => {
       console.log("core_call_ended event received");

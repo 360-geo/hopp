@@ -3153,6 +3153,14 @@ async fn handle_room_events(ctx: RoomEventContext) {
                 let _ = service_command_tx
                     .send(RoomServiceCommand::PublishAppVeilSnapshot { force: true });
             }
+            // We joined from another device (the phone, taking the call
+            // over): the same identity, so LiveKit dropped this one.
+            RoomEvent::Disconnected {
+                reason: livekit::DisconnectReason::DuplicateIdentity,
+            } => {
+                log::info!("handle_room_events: the call moved to another device");
+                let _ = event_loop_proxy.send_event(UserEvent::CallMovedElsewhere);
+            }
             _ => {}
         }
     }
