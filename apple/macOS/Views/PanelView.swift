@@ -25,36 +25,136 @@ private struct SignedInView: View {
         VStack(alignment: .leading, spacing: 0) {
             Header()
             Divider()
-            VStack(alignment: .leading, spacing: 10) {
-                NoticeBanner()
-                if let version = model.updater.readyVersion {
-                    UpdateBanner(version: version)
-                }
-                if let problem = model.coreProblem {
-                    Banner(title: problem, systemImage: "exclamationmark.triangle.fill", tint: .red)
-                }
-                if let problem = ConnectionProblem(model.connection) {
-                    Banner(title: problem.title, detail: problem.reason, systemImage: problem.systemImage, tint: problem.tint)
-                }
-                CallCard()
-                if !model.missedCalls.isEmpty, case .idle = model.callState {
-                    MissedCallsCard()
-                }
-                ForEach(model.joinRequests) { request in
-                    JoinRequestView(request: request)
-                        .padding(10)
-                        .background(.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-                }
-                if let call = model.callElsewhere, case .idle = model.callState {
-                    ElsewhereCard(call: call)
-                }
+            if hasCards {
+                cards
+                    .padding(.horizontal, 12)
+                    .padding(.top, 12)
             }
-            .padding(12)
             if model.connected || !model.rooms.isEmpty {
                 RoomsSection()
             }
             TeammateList()
         }
+        .padding(.bottom, 6)
+    }
+
+    /// Anything that goes above the rooms: a call, a problem, a notice.
+    private var hasCards: Bool {
+        if model.notice != nil || model.updater.readyVersion != nil || model.coreProblem != nil { return true }
+        if ConnectionProblem(model.connection) != nil || !model.joinRequests.isEmpty { return true }
+        switch model.callState {
+        case .idle: return !model.missedCalls.isEmpty || model.callElsewhere != nil
+        case .incoming: return false
+        default: return true
+        }
+    }
+
+    private var cards: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            NoticeBanner()
+            if let version = model.updater.readyVersion {
+                UpdateBanner(version: version)
+            }
+            if let problem = model.coreProblem {
+                Banner(title: problem, systemImage: "exclamationmark.triangle.fill", tint: .red)
+            }
+            if let problem = ConnectionProblem(model.connection) {
+                Banner(title: problem.title, detail: problem.reason, systemImage: problem.systemImage, tint: problem.tint)
+            }
+            CallCard()
+            if !model.missedCalls.isEmpty, case .idle = model.callState {
+                MissedCallsCard()
+            }
+            ForEach(model.joinRequests) { request in
+                JoinRequestView(request: request)
+                    .padding(10)
+                    .background(.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+            }
+            if let call = model.callElsewhere, case .idle = model.callState {
+                ElsewhereCard(call: call)
+            }
+        }
+    }
+}
+
+/// A section's title, as macOS lists have them, with something on its right.
+private struct SectionHeader<Trailing: View>: View {
+    let title: String
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+            Spacer()
+            trailing
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
+    }
+}
+
+/// A room's name being typed, in a row: Return saves, Escape cancels.
+private struct RoomNameField: View {
+    let prompt: String
+    @Binding var name: String
+    let save: () -> Void
+    let cancel: () -> Void
+    @FocusState private var focused: Bool
+
+    private var empty: Bool { name.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField(prompt, text: $name)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .focused($focused)
+                .onSubmit { if !empty { save() } }
+                .onExitCommand(perform: cancel)
+                .padding(.horizontal, 9)
+                .frame(height: 28)
+                .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 7))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7)
+                        .strokeBorder(Color.accentColor.opacity(focused ? 0.7 : 0), lineWidth: 1)
+                )
+            RowButton(systemImage: "checkmark", prominent: true, help: "Save", action: save)
+                .disabled(empty)
+            RowButton(systemImage: "xmark", tint: .secondary, help: "Cancel", action: cancel)
+        }
+        .onAppear { DispatchQueue.main.async { focused = true } }
+    }
+}
+
+/// A row's action: a round button with a symbol, its words in the tooltip.
+private struct RowButton: View {
+    let systemImage: String
+    var tint: Color = .accentColor
+    var prominent = false
+    let help: String
+    let action: () -> Void
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(prominent ? .white : tint)
+                .frame(width: 28, height: 28)
+                .background(
+                    Circle().fill(prominent ? tint.opacity(hovering ? 1 : 0.9) : tint.opacity(hovering ? 0.25 : 0.15))
+                )
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.35)
+        .onHover { hovering = $0 && isEnabled }
+        .help(help)
+        .accessibilityLabel(help)
     }
 }
 
@@ -63,7 +163,25 @@ private struct Header: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Text("Hopp").font(.headline)
+            if let profile = model.profile {
+                Avatar(name: "\(profile.firstName) \(profile.lastName)", url: profile.avatarUrl, size: 28)
+                    .overlay(alignment: .bottomTrailing) {
+                        Circle()
+                            .fill(model.connected ? .green : .gray)
+                            .frame(width: 9, height: 9)
+                            .overlay(Circle().stroke(.background, lineWidth: 1.5))
+                    }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("\(profile.firstName) \(profile.lastName)")
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                    Text(model.connected ? "Available" : "Not connected")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text("Hopp").font(.system(size: 13, weight: .semibold))
+            }
             Spacer()
             Menu {
                 if let profile = model.profile {
@@ -82,15 +200,16 @@ private struct Header: View {
                 Text("Hopp \(AppDelegate.version)")
                 Button("Quit Hopp") { NSApp.terminate(nil) }
             } label: {
-                Image(systemName: "person.crop.circle")
-                    .font(.title3)
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.secondary)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 9)
     }
 }
 
@@ -398,11 +517,21 @@ private struct TeammateList: View {
 
     private var shown: [Teammate] {
         let query = query.trimmingCharacters(in: .whitespaces)
-        guard searchable, !query.isEmpty else { return model.teammates }
-        return model.teammates.filter { $0.name.localizedCaseInsensitiveContains(query) }
+        let all = model.teammates.sortedForList()
+        guard searchable, !query.isEmpty else { return all }
+        return all.filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
 
+    private var online: Int { model.teammates.filter(\.isActive).count }
+
     var body: some View {
+        SectionHeader(title: "Teammates") {
+            if model.connected, !model.teammates.isEmpty {
+                Text("\(online) online")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+            }
+        }
         if searchable {
             TextField("Search teammates", text: $query)
                 .textFieldStyle(.roundedBorder)
@@ -417,15 +546,14 @@ private struct TeammateList: View {
                 .padding(.vertical, 24)
         } else {
             ScrollView {
-                LazyVStack(spacing: 2) {
+                LazyVStack(spacing: 0) {
                     ForEach(shown, id: \.id) { teammate in
                         TeammateRow(teammate: teammate)
                     }
                 }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
+                .padding(.horizontal, 6)
             }
-            .frame(height: min(CGFloat(max(shown.count, 1)) * 50 + 8, 360))
+            .frame(height: min(CGFloat(max(shown.count, 1)) * TeammateRow.height, 360))
         }
     }
 }
@@ -435,75 +563,71 @@ private struct TeammateRow: View {
     let teammate: Teammate
     @State private var hovering = false
 
+    static let height: CGFloat = 46
+
     var body: some View {
         HStack(spacing: 10) {
-            Avatar(name: teammate.name, url: teammate.avatarUrl, size: 32)
+            Avatar(name: teammate.name, url: teammate.avatarUrl, size: 30)
+                .opacity(reachable ? 1 : 0.55)
                 .overlay(alignment: .bottomTrailing) {
-                    PresenceBadge(teammate: teammate, connected: model.connected, size: 10)
+                    PresenceBadge(teammate: teammate, connected: model.connected, size: 9)
                 }
             VStack(alignment: .leading, spacing: 1) {
                 Text(teammate.name)
-                Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .font(.system(size: 13))
+                    .foregroundStyle(reachable ? .primary : .secondary)
+                    .lineLimit(1)
+                Text(status)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            Spacer()
+            Spacer(minLength: 8)
             action
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(hovering ? Color.primary.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 10)
+        .frame(height: Self.height)
+        .background(hovering ? Color.primary.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
         .onHover { hovering = $0 }
     }
 
+    /// Someone you can reach now: online, and Hopp connected.
+    private var reachable: Bool { model.connected && teammate.isActive }
+
+    /// Nothing for someone offline: the row says so.
     @ViewBuilder private var action: some View {
-        if model.inCall {
-            if inOurCall {
-                EmptyView()
-            } else if model.inviting.contains(teammate.id) {
-                Button {
-                    model.cancelInvite(teammate)
-                } label: {
-                    Label("Inviting…", systemImage: "xmark")
+        if !reachable || inOurCall {
+            EmptyView()
+        } else if model.inCall {
+            if model.inviting.contains(teammate.id) {
+                HStack(spacing: 6) {
+                    Text("Inviting…").font(.system(size: 11)).foregroundStyle(.secondary)
+                    RowButton(systemImage: "xmark", tint: .secondary, help: "Take back the invite") {
+                        model.cancelInvite(teammate)
+                    }
                 }
-                .buttonStyle(.bordered)
-                .help("Take back the invite")
             } else {
-                let invitable = model.connected && teammate.isActive && !teammate.isInCall
-                Button {
+                RowButton(systemImage: "person.badge.plus", help: "Invite \(teammate.firstName) into your call") {
                     model.invite(teammate)
-                } label: {
-                    Label("Invite", systemImage: "person.badge.plus")
                 }
-                .buttonStyle(.bordered)
-                .disabled(!invitable)
-                .help(invitable ? "Invite \(teammate.firstName) into your call" : status)
+                .disabled(teammate.isInCall)
             }
         } else if let room = model.room(of: teammate) {
-            Button {
+            RowButton(systemImage: "arrow.right", help: "Join \(room.name)") {
                 model.joinRoom(room)
-            } label: {
-                Label("Join", systemImage: "arrow.right.circle.fill")
             }
-            .buttonStyle(.bordered)
             .disabled(!canStart)
-            .help(canStart ? "Join \(room.name)" : status)
         } else if teammate.isInCall {
-            Button {
+            RowButton(systemImage: "phone.arrow.down.left.fill", tint: .orange, help: "Ask to join \(teammate.firstName)'s call") {
                 model.askToJoin(teammate)
-            } label: {
-                Label("Ask to join", systemImage: "phone.arrow.down.left.fill")
             }
-            .buttonStyle(.bordered)
             .disabled(!canStart)
-            .help(canStart ? "Ask to join \(teammate.firstName)'s call" : status)
         } else {
-            Button {
+            RowButton(systemImage: "phone.fill", tint: .green, prominent: true, help: "Call \(teammate.firstName)") {
                 model.call(teammate)
-            } label: {
-                Label("Call", systemImage: "phone.fill")
             }
-            .buttonStyle(.bordered)
-            .disabled(!canStart || !teammate.isActive)
-            .help(canStart && teammate.isActive ? "Call \(teammate.firstName)" : status)
+            .disabled(!canStart)
         }
     }
 
@@ -532,48 +656,42 @@ private struct RoomsSection: View {
     @State private var newName = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text("Rooms")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeader(title: "Rooms") {
                 Button {
                     newName = ""
                     adding = true
                 } label: {
                     Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .help("New room")
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 2)
             ForEach(model.rooms, id: \.id) { room in
                 RoomRow(room: room)
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 6)
             if adding {
-                HStack(spacing: 6) {
-                    TextField("Room name", text: $newName)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit(create)
-                        .onExitCommand { adding = false }
-                    Button("Add", action: create)
-                        .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
-                    Button("Cancel") { adding = false }
-                        .buttonStyle(.link)
+                HStack(spacing: 10) {
+                    RoomIcon(size: 30).opacity(0.5)
+                    RoomNameField(prompt: "New room", name: $newName, save: create) { adding = false }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 10)
+                .frame(height: TeammateRow.height)
+                .padding(.horizontal, 6)
             } else if model.rooms.isEmpty {
                 Text("No rooms yet.")
-                    .font(.caption)
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 16)
             }
-            Divider().padding(.top, 8)
+            Divider()
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
         }
     }
 
@@ -594,46 +712,37 @@ private struct RoomRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            RoomIcon(size: 32)
+            RoomIcon(size: 30)
             if renaming {
-                TextField("Room name", text: $newName)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit(rename)
-                    .onExitCommand { renaming = false }
-                Button("Save", action: rename)
+                RoomNameField(prompt: "Room name", name: $newName, save: rename) { renaming = false }
             } else if confirmingDelete {
-                Text("Delete \(room.name)?").lineLimit(1)
-                Spacer()
-                Button("Cancel") { confirmingDelete = false }
-                    .buttonStyle(.link)
-                Button("Delete", role: .destructive) {
+                Text("Delete \(room.name)?").font(.system(size: 13)).lineLimit(1)
+                Spacer(minLength: 8)
+                RowButton(systemImage: "xmark", tint: .secondary, help: "Keep it") { confirmingDelete = false }
+                RowButton(systemImage: "trash", tint: .red, prominent: true, help: "Delete \(room.name)") {
                     confirmingDelete = false
                     Task { await model.deleteRoom(room) }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
             } else {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(room.name).lineLimit(1)
-                    Text(people).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(room.name).font(.system(size: 13)).lineLimit(1)
+                    Text(people).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 }
-                Spacer()
+                Spacer(minLength: 8)
                 if isOurs {
-                    Text("You're here").font(.caption).foregroundStyle(.secondary)
+                    Text("You're here").font(.system(size: 11)).foregroundStyle(.secondary)
                 } else {
-                    Button {
+                    RowButton(systemImage: "arrow.right", help: "Join \(room.name)") {
                         model.joinRoom(room)
-                    } label: {
-                        Label("Join", systemImage: "arrow.right.circle.fill")
                     }
-                    .buttonStyle(.bordered)
                     .disabled(!canJoin)
                 }
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(hovering ? Color.primary.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 10)
+        .frame(height: TeammateRow.height)
+        .background(hovering ? Color.primary.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .contextMenu {
             Button("Rename…") {
@@ -650,7 +759,7 @@ private struct RoomRow: View {
         let names = room.participantIds.map { id in
             id == model.profile?.id ? "You" : model.teammate(id)?.firstName ?? "Someone"
         }
-        return names.isEmpty ? "Empty" : names.formatted(.list(type: .and))
+        return names.isEmpty ? "No one here" : names.formatted(.list(type: .and))
     }
 
     private var isOurs: Bool {
