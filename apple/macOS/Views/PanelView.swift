@@ -34,6 +34,9 @@ private struct SignedInView: View {
                     Banner(title: problem.title, detail: problem.reason, systemImage: problem.systemImage, tint: problem.tint)
                 }
                 CallCard()
+                if !model.missedCalls.isEmpty, case .idle = model.callState {
+                    MissedCallsCard()
+                }
                 ForEach(model.joinRequests) { request in
                     JoinRequestView(request: request)
                         .padding(10)
@@ -66,6 +69,7 @@ private struct Header: View {
                     Divider()
                 }
                 Button("Settings…") { (NSApp.delegate as? AppDelegate)?.openSettings() }
+                Button("Permissions…") { (NSApp.delegate as? AppDelegate)?.showPermissions() }
                 Button("Sign out") { model.signOut() }
                 Divider()
                 Button("Quit Hopp") { NSApp.terminate(nil) }
@@ -209,6 +213,59 @@ private struct CallCard: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+/// Calls we didn't take: call back, or clear them.
+private struct MissedCallsCard: View {
+    @Environment(MacModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("Missed calls", systemImage: "phone.arrow.down.left")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.red)
+                Spacer()
+                Button("Clear") { model.clearMissedCalls() }
+                    .buttonStyle(.link)
+                    .font(.caption)
+            }
+            ForEach(model.missedCalls.reversed()) { missed in
+                let teammate = model.teammate(missed.callerID)
+                HStack(spacing: 8) {
+                    Avatar(name: teammate?.name ?? "?", size: 24)
+                    Text(teammate?.name ?? "A teammate").lineLimit(1)
+                    Text(missed.at, format: Self.timeFormat(missed.at))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if let teammate {
+                        Button("Call back") { model.call(teammate) }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(!model.connected || !teammate.isActive || teammate.isInCall)
+                    }
+                    Button {
+                        model.clearMissedCall(from: missed.callerID)
+                    } label: {
+                        Image(systemName: "xmark").font(.caption)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Clear")
+                }
+            }
+        }
+        .padding(10)
+        .background(.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    /// "14:02" today, "Tue 14:02" before.
+    private static func timeFormat(_ date: Date) -> Date.FormatStyle {
+        Calendar.current.isDateInToday(date)
+            ? .dateTime.hour().minute()
+            : .dateTime.weekday(.abbreviated).hour().minute()
     }
 }
 

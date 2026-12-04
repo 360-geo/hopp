@@ -20,7 +20,17 @@ final class MacModel {
     }
     private(set) var profile: Profile?
     private(set) var teammates: [Teammate] = []
-    private(set) var callState: CallState = .idle
+    private(set) var callState: CallState = .idle {
+        didSet { updateTrayDot() }
+    }
+    /// Calls we didn't take, one per caller; kept until we call them back or
+    /// clear them.
+    private(set) var missedCalls: [MissedCall] = MissedCall.saved() {
+        didSet {
+            MissedCall.save(missedCalls)
+            updateTrayDot()
+        }
+    }
     /// Our call on another device, which this Mac can take over.
     private(set) var callElsewhere: CallElsewhere?
     /// The team's rooms, with who's in them.
@@ -72,6 +82,8 @@ final class MacModel {
     private var engineServer: String?
     let core = CoreProcess()
     private let sounds = Sounds()
+    let notifier = Notifier()
+    private var aloneReminder: Task<Void, Never>?
     /// hopp_core is in a call we asked it to join.
     private var coreInCall = false
     private var livekitURLSent: String?
@@ -90,6 +102,10 @@ final class MacModel {
     var onInvitesChanged: (([Invite]) -> Void)?
     /// The Dock icon: shown while viewing a teammate's screen, as Settings say.
     var onDockIconWanted: ((Bool) -> Void)?
+    /// The dot on the menu bar icon.
+    var onTrayDotChanged: ((TrayDot?) -> Void)? {
+        didSet { onTrayDotChanged?(trayDot) }
+    }
 
     init() {
         core.onEvent = { [weak self] message in self?.handle(message) }
@@ -282,13 +298,83 @@ final class MacModel {
 
     func call(_ teammate: Teammate) {
         guard readyToCall() else { return }
+        clearMissedCall(from: teammate.id)
         engine?.call(teammateId: teammate.id)
     }
 
     /// Asks to join the call a teammate is in; whoever's in it lets us in.
     func askToJoin(_ teammate: Teammate) {
         guard readyToCall() else { return }
+        clearMissedCall(from: teammate.id)
         engine?.askToJoin(teammateId: teammate.id)
+    }
+
+    // MARK: Missed calls
+
+    func clearMissedCall(from callerID: String) {
+        guard missedCalls.contains(where: { $0.callerID == callerID }) else { return }
+        missedCalls.removeAll { $0.callerID == callerID }
+        notifier.remove(ids: [MissedCall.notificationID(callerID)])
+    }
+
+    func clearMissedCalls() {
+        notifier.remove(ids: missedCalls.map { MissedCall.notificationID($0.callerID) })
+        missedCalls = []
+    }
+
+    private func callMissed(from callerID: String) {
+        missedCalls.removeAll { $0.callerID == callerID }
+        missedCalls.append(MissedCall(callerID: callerID, at: Date()))
+        notifier.post(
+            id: MissedCall.notificationID(callerID),
+            title: "Missed call",
+            body: "\(teammate(callerID)?.name ?? "A teammate") tried to call you."
+        )
+    }
+
+    /// Green in a call, red after a missed one.
+    var trayDot: TrayDot? {
+        switch callState {
+        case .connecting, .active, .joiningRoom, .inRoom: .call
+        default: missedCalls.isEmpty ? nil : .missed
+        }
+    }
+
+    private var lastTrayDot: TrayDot??
+
+    private func updateTrayDot() {
+        let dot = trayDot
+        guard lastTrayDot != .some(dot) else { return }
+        lastTrayDot = dot
+        onTrayDotChanged?(dot)
+    }
+
+    // MARK: Alone in a call
+
+    /// A reminder a minute after the others left (or never came), then every
+    /// five minutes, so a forgotten call doesn't keep the microphone open.
+    private func watchAlone() {
+        let alone = inCall && others.isEmpty
+        guard alone != (aloneReminder != nil) else { return }
+        aloneReminder?.cancel()
+        aloneReminder = nil
+        guard alone else {
+            notifier.remove(ids: ["alone"])
+            return
+        }
+        aloneReminder = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(60))
+            while !Task.isCancelled {
+                self?.remindAlone()
+                try? await Task.sleep(for: .seconds(300))
+            }
+        }
+    }
+
+    private func remindAlone() {
+        guard settings.notifyWhenAlone else { return }
+        let place = if case .inRoom(_, let room, _) = callState { room } else { "your call" }
+        notifier.post(id: "alone", title: "You're alone in the call", body: "Nobody else is in \(place).")
     }
 
     /// Invites a teammate into our call; it rings for them for a minute.
@@ -407,6 +493,8 @@ final class MacModel {
             }
         case .joinRequestEnded(let requestId):
             joinRequests.removeAll { $0.requestID == requestId }
+        case .callMissed(let callerId):
+            callMissed(from: callerId)
         case .inviteReceived(let inviterId, let inviteId):
             let invite = Invite(inviterID: inviterId, inviteID: inviteId)
             guard !invites.contains(invite) else { return }
@@ -472,10 +560,15 @@ final class MacModel {
             callElsewhere = nil
             beginCallActivity()
             registerShortcuts()
-        case .active, .inRoom:
+        case .active(let peer, _):
+            sounds.stop(.ringing)
+            if callStartedAt == nil { callStartedAt = Date() }
+            clearMissedCall(from: peer)
+        case .inRoom:
             sounds.stop(.ringing)
             if callStartedAt == nil { callStartedAt = Date() }
         }
+        watchAlone()
         let wasIncoming = if case .incoming = before { true } else { false }
         if case .incoming(let callerID) = state {
             onIncomingCall?(teammate(callerID), callerID)
@@ -655,6 +748,7 @@ final class MacModel {
             sounds.play(.participantLeft)
         }
         others = now
+        watchAlone()
     }
 
     private func linkReceived(_ link: String, from sender: String) {
@@ -665,6 +759,7 @@ final class MacModel {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(link, forType: .string)
             notice = "\(sender) sent you a link; it's on your clipboard."
+            notifier.post(title: "\(sender) sent you a link", body: "Copied to your clipboard: \(link)")
         }
     }
 
@@ -754,4 +849,31 @@ final class MacModel {
             }
         }
     }
+}
+
+/// A call we didn't take.
+struct MissedCall: Codable, Hashable, Identifiable {
+    let callerID: String
+    let at: Date
+    var id: String { callerID }
+
+    static func notificationID(_ callerID: String) -> String { "missed-\(callerID)" }
+
+    /// Kept across restarts, like the desktop app's.
+    static func saved() -> [MissedCall] {
+        UserDefaults.standard.data(forKey: "missedCalls")
+            .flatMap { try? JSONDecoder().decode([MissedCall].self, from: $0) } ?? []
+    }
+
+    static func save(_ calls: [MissedCall]) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(calls), forKey: "missedCalls")
+    }
+}
+
+/// The dot on the menu bar icon.
+enum TrayDot {
+    /// In a call: green.
+    case call
+    /// A call we missed: red.
+    case missed
 }

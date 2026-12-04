@@ -1,3 +1,4 @@
+import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -17,13 +18,36 @@ struct SettingsView: View {
 
 private struct GeneralSettings: View {
     @Environment(MacModel.self) private var model
+    @State private var loginItem = LoginItem.status
 
     var body: some View {
         @Bindable var settings = model.settings
         Form {
             Section("Behavior") {
+                Toggle("Open Hopp at login", isOn: Binding(
+                    get: { loginItem == .enabled || loginItem == .requiresApproval },
+                    set: { on in
+                        do {
+                            try LoginItem.set(on)
+                        } catch {
+                            model.notice = "Couldn't change opening at login: \(error.localizedDescription)"
+                        }
+                        loginItem = LoginItem.status
+                    }
+                ))
+                if loginItem == .requiresApproval {
+                    HStack {
+                        Text("Allow Hopp in System Settings to open it at login.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                    }
+                }
                 Toggle("Notify me when I'm alone in a call", isOn: $settings.notifyWhenAlone)
                 Toggle("Show the Dock icon while viewing a shared screen", isOn: $settings.showDockIconWhileViewing)
+                LabeledContent("Permissions") {
+                    Button("Check…") { (NSApp.delegate as? AppDelegate)?.showPermissions() }
+                }
             }
             Section("Updates") {
                 Toggle("Update automatically", isOn: $settings.automaticUpdates)
@@ -42,6 +66,7 @@ private struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear { loginItem = LoginItem.status }
     }
 
     private var defaultServer: String {

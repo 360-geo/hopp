@@ -24,6 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var incomingPanel: IncomingCallPanel?
     private var joinRequestsPanel: IncomingCallPanel?
     private var invitesPanel: IncomingCallPanel?
+    private var permissionsWindow: NSWindow?
+    private let trayDotView = NSView()
     private var dockWanted: Set<String> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -56,6 +58,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onDockIconWanted = { [weak self] wanted in
             self?.wantDockIcon(wanted, for: "viewer")
         }
+        model.onTrayDotChanged = { [weak self] dot in
+            self?.showTrayDot(dot)
+        }
+        model.notifier.onOpen = { [weak self] in
+            self?.showPanel()
+        }
+        LoginItem.setUpOnce()
 
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
@@ -71,10 +80,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     || window.title.contains("Settings") {
                     self?.wantDockIcon(false, for: "settings")
                 }
+                if window === self?.permissionsWindow {
+                    self?.permissionsWindow = nil
+                    self?.wantDockIcon(false, for: "permissions")
+                }
             }
         }
 
         if !model.isSignedIn { showPanel() }
+        if Permission.missingRequired { showPermissions() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -103,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if NSApp.currentEvent?.type == .rightMouseUp {
             let menu = NSMenu()
             menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+            menu.addItem(withTitle: "Permissions…", action: #selector(showPermissions), keyEquivalent: "").target = self
             menu.addItem(.separator())
             menu.addItem(withTitle: "Quit Hopp", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
             statusItem?.menu = menu
@@ -128,6 +143,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wantDockIcon(true, for: "settings")
         NSApp.activate()
         NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+    }
+
+    /// The window that asks macOS for what Hopp needs.
+    @objc func showPermissions() {
+        if let permissionsWindow {
+            NSApp.activate()
+            permissionsWindow.makeKeyAndOrderFront(nil)
+            return
+        }
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 420),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Hopp Permissions"
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: PermissionsView { [weak window] in window?.close() })
+        window.center()
+        permissionsWindow = window
+        wantDockIcon(true, for: "permissions")
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: The menu bar icon's dot
+
+    private func showTrayDot(_ dot: TrayDot?) {
+        guard let button = statusItem?.button else { return }
+        let size: CGFloat = 7
+        if trayDotView.superview == nil {
+            trayDotView.wantsLayer = true
+            trayDotView.layer?.cornerRadius = size / 2
+            button.addSubview(trayDotView)
+        }
+        let bottom = button.isFlipped ? button.bounds.maxY - size - 2 : 2
+        trayDotView.frame = NSRect(x: button.bounds.maxX - size - 2, y: bottom, width: size, height: size)
+        trayDotView.layer?.backgroundColor = (dot == .missed ? NSColor.systemRed : NSColor.systemGreen).cgColor
+        trayDotView.isHidden = dot == nil
     }
 
     // MARK: Incoming calls

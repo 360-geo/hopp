@@ -180,6 +180,12 @@ pub enum EngineEvent {
     JoinRequestEnded {
         request_id: String,
     },
+    /// A teammate's call that we didn't take: it rang out, they hung up while
+    /// it rang, or it came while we were in another call. Not one we declined
+    /// or took on another device.
+    CallMissed {
+        caller_id: String,
+    },
     /// A teammate invites us into their call: join with `answer_invite`, or
     /// not. It lapses after a minute.
     InviteReceived {
@@ -1170,9 +1176,20 @@ impl Inner {
                 participant,
             ),
             ServerMessage::CallEnd { participant_id } => {
-                let ours = self.state.lock().peer() == Some(participant_id.as_str());
+                let (ours, ringing) = {
+                    let state = self.state.lock();
+                    (
+                        state.peer() == Some(participant_id.as_str()),
+                        matches!(state.call, CallState::Incoming { .. }),
+                    )
+                };
                 if ours {
                     self.end_call_locally(false);
+                    if ringing {
+                        self.emit([EngineEvent::CallMissed {
+                            caller_id: participant_id,
+                        }]);
+                    }
                 }
             }
             ServerMessage::PresenceCheck { room } => {
@@ -1249,12 +1266,15 @@ impl Inner {
         let events = {
             let mut state = self.state.lock();
             if state.call != CallState::Idle {
-                if state.peer() != Some(caller_id.as_str()) {
-                    state.send(ClientMessage::CallReject {
-                        caller_id,
-                        reason: "in-call",
-                    });
+                if state.peer() == Some(caller_id.as_str()) {
+                    return;
                 }
+                state.send(ClientMessage::CallReject {
+                    caller_id: caller_id.clone(),
+                    reason: "in-call",
+                });
+                drop(state);
+                self.emit([EngineEvent::CallMissed { caller_id }]);
                 return;
             }
             let event = state.transition(CallState::Incoming { caller_id });
@@ -1864,10 +1884,14 @@ impl Inner {
                 }
                 CallState::Incoming { caller_id } => {
                     state.send(ClientMessage::CallReject {
-                        caller_id,
+                        caller_id: caller_id.clone(),
                         reason: "rejected",
                     });
-                    vec![state.transition(CallState::Idle), EngineEvent::CallEnded]
+                    vec![
+                        state.transition(CallState::Idle),
+                        EngineEvent::CallEnded,
+                        EngineEvent::CallMissed { caller_id },
+                    ]
                 }
                 _ => return,
             }
@@ -2043,6 +2067,38 @@ mod tests {
         wait_for(&rx, Duration::from_secs(1), |e| {
             matches!(e, EngineEvent::CallEnded)
         });
+        // Taken elsewhere: not missed.
+        assert!(rx
+            .try_iter()
+            .all(|e| !matches!(e, EngineEvent::CallMissed { .. })));
+
+        // They hang up while it rings: missed.
+        engine.inner.on_server_message(ServerMessage::IncomingCall {
+            caller_id: "usr_1".into(),
+        });
+        engine.inner.on_server_message(ServerMessage::CallEnd {
+            participant_id: "usr_1".into(),
+        });
+        wait_for(
+            &rx,
+            Duration::from_secs(1),
+            |e| matches!(e, EngineEvent::CallMissed { caller_id } if caller_id == "usr_1"),
+        );
+
+        // A call while we're in another: missed, and we stay in ours.
+        engine.inner.state.lock().transition(CallState::Active {
+            peer_id: "usr_2".into(),
+            muted: false,
+        });
+        engine.inner.on_server_message(ServerMessage::IncomingCall {
+            caller_id: "usr_3".into(),
+        });
+        wait_for(
+            &rx,
+            Duration::from_secs(1),
+            |e| matches!(e, EngineEvent::CallMissed { caller_id } if caller_id == "usr_3"),
+        );
+        assert!(matches!(engine.call_state(), CallState::Active { .. }));
     }
 
     #[test]

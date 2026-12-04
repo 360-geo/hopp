@@ -327,6 +327,8 @@ final class AppModel {
             joinRequests.removeAll { $0.requestID == requestId }
         case .inviteReceived, .inviteEnded, .outgoingInviteEnded:
             break // invites are the Mac app's for now
+        case .callMissed:
+            break // CallKit lists missed calls in Phone's recents
         }
     }
 

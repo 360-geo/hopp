@@ -141,8 +141,14 @@ targets:
         # The server the app signs in to unless Settings name another; CI
         # sets it, so it stays out of the open-source code.
         HoppServer: $(HOPP_SERVER)
+    # XcodeGen writes this file from the properties here: edit them, not it.
     entitlements:
       path: macOS/Hopp.entitlements
+      properties:
+        # The hardened runtime blocks the microphone and camera without
+        # these; hopp_core, signed with the same file, uses both in calls.
+        com.apple.security.device.audio-input: true
+        com.apple.security.device.camera: true
     settings:
       base:
         # The same identity as the Tauri app, so macOS keeps its permissions
