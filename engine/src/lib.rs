@@ -1,0 +1,1117 @@
+//! Hopp's shared engine for the native apps: the backend API, the signaling
+//! WebSocket, calls and their audio. iOS uses it first; Android and a native
+//! macOS app can use the same engine later.
+//!
+//! An app makes one [`HoppEngine`], hands it the sign-in token, and follows
+//! along through its [`EngineListener`]. UniFFI generates the Swift (and
+//! Kotlin) bindings from the `#[uniffi::…]` annotations here.
+//!
+//! Calls follow the desktop app's protocol (`tauri/src/payloads.ts`):
+//! `call_request` → `call_accept` → `call_tokens` → LiveKit, and `call_end`
+//! to hang up. A device only joins a call it placed or accepted itself, so
+//! the user's other devices ignore the tokens.
+
+mod api;
+mod call;
+mod logging;
+mod messages;
+mod signaling;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use parking_lot::Mutex;
+use tokio::runtime::{Handle, Runtime};
+use tokio::task::JoinHandle;
+
+use api::Api;
+pub use api::{Profile, Teammate};
+use call::{ActiveCall, CallEvent};
+use messages::{ClientMessage, ServerMessage};
+use signaling::Signaling;
+
+uniffi::setup_scaffolding!();
+
+/// How long we ring a teammate: 5 s past the 60 s after which their app gives up.
+const OUTGOING_RING: Duration = Duration::from_secs(65);
+/// How long an incoming call rings before it's missed, as on the desktop.
+const INCOMING_RING: Duration = Duration::from_secs(60);
+/// How long after accepting we wait for the call's tokens.
+const TOKENS_WAIT: Duration = Duration::from_secs(20);
+
+/// The connection to the server, which carries calls. Calls can only be
+/// placed or answered while `Connected`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum ConnectionState {
+    /// Not signed in, so not connecting.
+    SignedOut,
+    /// Connecting for the first time since signing in or coming back.
+    Connecting,
+    Connected,
+    /// The connection just dropped; trying again.
+    Reconnecting {
+        reason: String,
+    },
+    /// The server can't be reached. The engine keeps trying every few seconds.
+    Offline {
+        reason: String,
+    },
+}
+
+/// Where the user's call stands.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum CallState {
+    Idle,
+    /// We're calling a teammate. `ringing` once the server confirmed it
+    /// passed the call on, so their apps ring (servers before `call_ringing`
+    /// never confirm).
+    Outgoing {
+        teammate_id: String,
+        ringing: bool,
+    },
+    /// A teammate is ringing us.
+    Incoming {
+        caller_id: String,
+    },
+    /// Picked up; joining the call's audio.
+    Connecting {
+        peer_id: String,
+    },
+    /// Talking.
+    Active {
+        peer_id: String,
+        muted: bool,
+    },
+}
+
+/// Why a call didn't happen or broke off.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum CallFailure {
+    /// No connection to the server right now.
+    NotConnected,
+    /// The teammate isn't online.
+    Offline,
+    Rejected,
+    /// The teammate is in another call.
+    Busy,
+    /// We're already ringing them.
+    AlreadyCalling,
+    TrialEnded,
+    NoAnswer,
+    /// Joining the call's audio failed, or it dropped.
+    Media {
+        message: String,
+    },
+}
+
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum EngineEvent {
+    /// The connection to the server came up, dropped or can't be made.
+    ConnectionChanged {
+        state: ConnectionState,
+    },
+    CallStateChanged {
+        state: CallState,
+    },
+    CallFailed {
+        failure: CallFailure,
+    },
+    /// A call that was going on (or ringing) ended.
+    CallEnded,
+    /// Someone came online or went into or out of a call: fetch teammates again.
+    TeammatesChanged,
+    /// The names of the others in the call.
+    ParticipantsChanged {
+        names: Vec<String>,
+    },
+    /// The server refused the token: sign in again.
+    SessionExpired,
+    ServerError {
+        message: String,
+    },
+}
+
+/// The app's side: gets the engine's events, on the engine's threads.
+#[uniffi::export(with_foreign)]
+pub trait EngineListener: Send + Sync {
+    fn on_event(&self, event: EngineEvent);
+}
+
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum EngineError {
+    #[error("not signed in")]
+    NotSignedIn,
+    #[error("the session expired, sign in again")]
+    SessionExpired,
+    #[error("invalid server address: {message}")]
+    InvalidServer { message: String },
+    #[error("network error: {message}")]
+    Network { message: String },
+    #[error("server error {status}")]
+    Server { status: u16 },
+    #[error("engine error: {message}")]
+    Internal { message: String },
+}
+
+/// Pulls the token out of the sign-in page's `hopp:///authenticate?token=…` link.
+#[uniffi::export]
+pub fn token_from_callback_url(url: String) -> Option<String> {
+    api::token_from_callback(&url)
+}
+
+#[derive(uniffi::Object)]
+pub struct HoppEngine {
+    inner: Arc<Inner>,
+    runtime: Option<Runtime>,
+}
+
+#[uniffi::export]
+impl HoppEngine {
+    /// `server` is the backend's host (`hopp.example.com`) or a full https URL.
+    #[uniffi::constructor]
+    pub fn new(
+        server: String,
+        listener: Arc<dyn EngineListener>,
+    ) -> Result<Arc<Self>, EngineError> {
+        logging::init();
+        let api = Api::new(&server)?;
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("hopp-engine")
+            .enable_all()
+            .build()
+            .map_err(|e| EngineError::Internal {
+                message: e.to_string(),
+            })?;
+        let inner = Arc::new(Inner {
+            runtime: runtime.handle().clone(),
+            api,
+            listener,
+            state: Mutex::new(State::default()),
+        });
+        log::info!("engine: started for {server}");
+        Ok(Arc::new(Self {
+            inner,
+            runtime: Some(runtime),
+        }))
+    }
+
+    /// The sign-in page. Open it in a web authentication session that
+    /// listens for the `hopp` scheme; pass the link it ends on to
+    /// [`token_from_callback_url`].
+    pub fn login_url(&self) -> String {
+        self.inner.api.login_url()
+    }
+
+    /// Signs in with a token (and connects), or signs out with `None`.
+    pub fn set_token(&self, token: Option<String>) {
+        self.inner.set_token(token);
+    }
+
+    pub fn is_signed_in(&self) -> bool {
+        self.inner.api.token().is_some()
+    }
+
+    /// Reconnects right away if the connection is down, instead of waiting
+    /// out the backoff. Call it when the app comes to the foreground.
+    pub fn reconnect_if_needed(&self) {
+        self.inner.reconnect_if_needed();
+    }
+
+    pub async fn profile(&self) -> Result<Profile, EngineError> {
+        let api = self.inner.api.clone();
+        let result = self.inner.run(async move { api.profile().await }).await;
+        self.inner.check_session(result)
+    }
+
+    pub async fn teammates(&self) -> Result<Vec<Teammate>, EngineError> {
+        let api = self.inner.api.clone();
+        let result = self.inner.run(async move { api.teammates().await }).await;
+        self.inner.check_session(result)
+    }
+
+    pub fn connection_state(&self) -> ConnectionState {
+        self.inner.state.lock().connection.clone()
+    }
+
+    pub fn call_state(&self) -> CallState {
+        self.inner.state.lock().call.clone()
+    }
+
+    /// Rings a teammate. Fails right away (`CallFailed { NotConnected }`)
+    /// without a connection to the server: nothing is queued.
+    pub fn call(&self, teammate_id: String) {
+        self.inner.call(teammate_id);
+    }
+
+    /// Picks up the ringing call.
+    pub fn accept(&self) {
+        self.inner.accept();
+    }
+
+    /// Declines the ringing call.
+    pub fn reject(&self) {
+        self.inner.reject();
+    }
+
+    /// Ends the call, stops ringing, or declines, whichever applies.
+    pub fn hang_up(&self) {
+        self.inner.hang_up();
+    }
+
+    pub fn set_muted(&self, muted: bool) {
+        self.inner.set_muted(muted);
+    }
+}
+
+impl Drop for HoppEngine {
+    fn drop(&mut self) {
+        let active = {
+            let mut state = self.inner.state.lock();
+            state.signaling = None;
+            state.active.take()
+        };
+        if let Some(runtime) = self.runtime.take() {
+            if let Some(call) = active {
+                runtime.block_on(async {
+                    let _ = tokio::time::timeout(Duration::from_secs(2), call.leave()).await;
+                });
+            }
+            runtime.shutdown_background();
+        }
+    }
+}
+
+pub(crate) struct Inner {
+    runtime: Handle,
+    api: Api,
+    listener: Arc<dyn EngineListener>,
+    state: Mutex<State>,
+}
+
+struct State {
+    call: CallState,
+    /// Numbers call attempts, so a timer or a connect that finishes late
+    /// can tell its call is over. Changes whenever a call starts or ends.
+    generation: u64,
+    signaling: Option<Signaling>,
+    /// Numbers connections, so a replaced one's late reports are ignored.
+    signaling_count: u64,
+    connection: ConnectionState,
+    active: Option<ActiveCall>,
+    timer: Option<JoinHandle<()>>,
+    /// We placed or accepted the call and its tokens haven't come yet.
+    awaiting_tokens: bool,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            call: CallState::Idle,
+            generation: 0,
+            signaling: None,
+            signaling_count: 0,
+            connection: ConnectionState::SignedOut,
+            active: None,
+            timer: None,
+            awaiting_tokens: false,
+        }
+    }
+}
+
+impl State {
+    /// Moves to `next`, starting a new attempt when leaving or reaching Idle.
+    fn transition(&mut self, next: CallState) -> EngineEvent {
+        if (self.call == CallState::Idle) != (next == CallState::Idle) {
+            self.generation += 1;
+            self.awaiting_tokens = false;
+            if let Some(timer) = self.timer.take() {
+                timer.abort();
+            }
+        }
+        self.call = next.clone();
+        EngineEvent::CallStateChanged { state: next }
+    }
+
+    fn send(&self, message: ClientMessage) -> bool {
+        self.signaling
+            .as_ref()
+            .is_some_and(|signaling| signaling.send(&message))
+    }
+
+    /// The other side of the call, if there is a call.
+    fn peer(&self) -> Option<&str> {
+        match &self.call {
+            CallState::Idle => None,
+            CallState::Outgoing { teammate_id, .. } => Some(teammate_id),
+            CallState::Incoming { caller_id } => Some(caller_id),
+            CallState::Connecting { peer_id } | CallState::Active { peer_id, .. } => Some(peer_id),
+        }
+    }
+}
+
+impl Inner {
+    fn emit(&self, events: impl IntoIterator<Item = EngineEvent>) {
+        for event in events {
+            self.listener.on_event(event);
+        }
+    }
+
+    /// Runs `future` on the engine's runtime, so callers on any thread or
+    /// executor can await it.
+    async fn run<T: Send + 'static>(
+        &self,
+        future: impl std::future::Future<Output = Result<T, EngineError>> + Send + 'static,
+    ) -> Result<T, EngineError> {
+        self.runtime
+            .spawn(future)
+            .await
+            .map_err(|e| EngineError::Internal {
+                message: e.to_string(),
+            })?
+    }
+
+    fn check_session<T>(&self, result: Result<T, EngineError>) -> Result<T, EngineError> {
+        if let Err(EngineError::SessionExpired) = &result {
+            self.on_session_expired();
+        }
+        result
+    }
+
+    fn set_token(self: &Arc<Self>, token: Option<String>) {
+        if self.api.token() == token {
+            return;
+        }
+        self.end_call_locally(true);
+        self.api.set_token(token.clone());
+        match token {
+            Some(token) => self.connect(&token),
+            None => self.disconnect(),
+        }
+    }
+
+    fn reconnect_if_needed(self: &Arc<Self>) {
+        let Some(token) = self.api.token() else {
+            return;
+        };
+        let connected = self
+            .state
+            .lock()
+            .signaling
+            .as_ref()
+            .is_some_and(Signaling::is_connected);
+        if !connected {
+            self.connect(&token);
+        }
+    }
+
+    /// Starts a new connection, replacing the one there is.
+    fn connect(self: &Arc<Self>, token: &str) {
+        {
+            let mut state = self.state.lock();
+            state.signaling_count += 1;
+            let id = state.signaling_count;
+            // Dropping the old connection stops it; it reports nothing more.
+            state.signaling = None;
+            state.connection = ConnectionState::Connecting;
+            state.signaling = Some(Signaling::start(
+                &self.runtime,
+                id,
+                self.api.websocket_url(token),
+                Arc::downgrade(self),
+            ));
+        }
+        self.emit([EngineEvent::ConnectionChanged {
+            state: ConnectionState::Connecting,
+        }]);
+    }
+
+    fn disconnect(&self) {
+        let event = {
+            let mut state = self.state.lock();
+            state.signaling = None;
+            state.connection = ConnectionState::SignedOut;
+            EngineEvent::ConnectionChanged {
+                state: ConnectionState::SignedOut,
+            }
+        };
+        self.emit([event]);
+    }
+
+    pub(crate) fn on_connection_changed(&self, id: u64, connection: ConnectionState) {
+        let events = {
+            let mut state = self.state.lock();
+            if state.signaling.as_ref().map(|s| s.id) != Some(id) {
+                return;
+            }
+            let was_connected = state.connection == ConnectionState::Connected;
+            state.connection = connection.clone();
+            let mut events = vec![EngineEvent::ConnectionChanged { state: connection }];
+            if was_connected && state.connection != ConnectionState::Connected {
+                events.extend(Self::connection_lost(&mut state));
+            }
+            events
+        };
+        self.emit(events);
+    }
+
+    /// Without the server a ringing call can't be answered, and an answered
+    /// one never gets its tokens, so those end. A call that's on keeps going:
+    /// its audio doesn't go through the server.
+    fn connection_lost(state: &mut State) -> Vec<EngineEvent> {
+        match &state.call {
+            CallState::Outgoing { .. } | CallState::Connecting { .. } if state.awaiting_tokens => {
+                vec![
+                    state.transition(CallState::Idle),
+                    EngineEvent::CallFailed {
+                        failure: CallFailure::NotConnected,
+                    },
+                ]
+            }
+            CallState::Incoming { .. } => {
+                vec![state.transition(CallState::Idle), EngineEvent::CallEnded]
+            }
+            _ => vec![],
+        }
+    }
+
+    pub(crate) fn on_session_expired(&self) {
+        self.end_call_locally(false);
+        self.api.set_token(None);
+        self.disconnect();
+        self.emit([EngineEvent::SessionExpired]);
+    }
+
+    // ---- The user's actions ----
+
+    fn call(self: &Arc<Self>, teammate_id: String) {
+        let events = {
+            let mut state = self.state.lock();
+            if state.call != CallState::Idle {
+                log::warn!("engine: already in a call, not calling {teammate_id}");
+                return;
+            }
+            if state.connection != ConnectionState::Connected
+                || !state.send(ClientMessage::CallRequest {
+                    callee_id: teammate_id.clone(),
+                })
+            {
+                drop(state);
+                self.emit([EngineEvent::CallFailed {
+                    failure: CallFailure::NotConnected,
+                }]);
+                return;
+            }
+            let event = state.transition(CallState::Outgoing {
+                teammate_id: teammate_id.clone(),
+                ringing: false,
+            });
+            state.awaiting_tokens = true;
+            let generation = state.generation;
+            state.timer = Some(self.after(OUTGOING_RING, move |engine| {
+                engine.ring_timed_out(generation)
+            }));
+            vec![event]
+        };
+        self.emit(events);
+    }
+
+    fn accept(self: &Arc<Self>) {
+        let events = {
+            let mut state = self.state.lock();
+            let CallState::Incoming { caller_id } = state.call.clone() else {
+                return;
+            };
+            if !state.send(ClientMessage::CallAccept {
+                caller_id: caller_id.clone(),
+            }) {
+                let event = state.transition(CallState::Idle);
+                drop(state);
+                self.emit([
+                    event,
+                    EngineEvent::CallFailed {
+                        failure: CallFailure::NotConnected,
+                    },
+                ]);
+                return;
+            }
+            let event = state.transition(CallState::Connecting { peer_id: caller_id });
+            state.awaiting_tokens = true;
+            if let Some(timer) = state.timer.take() {
+                timer.abort();
+            }
+            let generation = state.generation;
+            state.timer = Some(self.after(TOKENS_WAIT, move |engine| {
+                engine.tokens_timed_out(generation)
+            }));
+            vec![event]
+        };
+        self.emit(events);
+    }
+
+    fn reject(&self) {
+        let events = {
+            let mut state = self.state.lock();
+            let CallState::Incoming { caller_id } = state.call.clone() else {
+                return;
+            };
+            state.send(ClientMessage::CallReject {
+                caller_id,
+                reason: "rejected",
+            });
+            vec![state.transition(CallState::Idle), EngineEvent::CallEnded]
+        };
+        self.emit(events);
+    }
+
+    fn hang_up(&self) {
+        if matches!(self.state.lock().call, CallState::Incoming { .. }) {
+            self.reject();
+        } else {
+            self.end_call_locally(true);
+        }
+    }
+
+    fn set_muted(&self, muted: bool) {
+        let events = {
+            let mut state = self.state.lock();
+            let CallState::Active { peer_id, .. } = state.call.clone() else {
+                return;
+            };
+            if let Some(active) = &state.active {
+                active.set_muted(muted);
+            }
+            vec![state.transition(CallState::Active { peer_id, muted })]
+        };
+        self.emit(events);
+    }
+
+    /// Ends whatever call there is: leaves the room and, if `notify`, tells
+    /// the other side.
+    fn end_call_locally(&self, notify: bool) {
+        let (events, active) = {
+            let mut state = self.state.lock();
+            let Some(peer) = state.peer().map(str::to_owned) else {
+                return;
+            };
+            if notify {
+                state.send(ClientMessage::CallEnd {
+                    participant_id: peer,
+                });
+            }
+            let active = state.active.take();
+            (
+                vec![state.transition(CallState::Idle), EngineEvent::CallEnded],
+                active,
+            )
+        };
+        self.leave(active);
+        self.emit(events);
+    }
+
+    // ---- The server's messages ----
+
+    pub(crate) fn on_server_message(self: &Arc<Self>, message: ServerMessage) {
+        log::info!("engine: received {message:?}");
+        match message {
+            ServerMessage::IncomingCall { caller_id } => self.on_incoming_call(caller_id),
+            ServerMessage::CallRinging { callee_id } => self.on_call_ringing(callee_id),
+            ServerMessage::CalleeOffline { callee_id } => {
+                self.fail_outgoing(Some(&callee_id), CallFailure::Offline)
+            }
+            ServerMessage::CallReject { reason } => {
+                let failure = match reason.as_deref() {
+                    Some("in-call") => CallFailure::Busy,
+                    Some("already-calling") => CallFailure::AlreadyCalling,
+                    Some("trial-ended") => CallFailure::TrialEnded,
+                    _ => CallFailure::Rejected,
+                };
+                self.fail_outgoing(None, failure);
+            }
+            ServerMessage::CallAccept => {}
+            ServerMessage::CallTokens {
+                audio_token,
+                participant,
+            } => self.on_call_tokens(audio_token, participant),
+            ServerMessage::CallEnd { participant_id } => {
+                let ours = self.state.lock().peer() == Some(participant_id.as_str());
+                if ours {
+                    self.end_call_locally(false);
+                }
+            }
+            ServerMessage::PresenceCheck { room } => {
+                let state = self.state.lock();
+                let in_call = matches!(
+                    state.call,
+                    CallState::Connecting { .. } | CallState::Active { .. }
+                );
+                state.send(ClientMessage::PresenceAck { room, in_call });
+            }
+            ServerMessage::TeammatesChanged => self.emit([EngineEvent::TeammatesChanged]),
+            ServerMessage::Error { message } => self.emit([EngineEvent::ServerError { message }]),
+            ServerMessage::Other(_) => {}
+        }
+    }
+
+    fn on_incoming_call(self: &Arc<Self>, caller_id: String) {
+        let events = {
+            let mut state = self.state.lock();
+            if state.call != CallState::Idle {
+                if state.peer() != Some(caller_id.as_str()) {
+                    state.send(ClientMessage::CallReject {
+                        caller_id,
+                        reason: "in-call",
+                    });
+                }
+                return;
+            }
+            let event = state.transition(CallState::Incoming { caller_id });
+            let generation = state.generation;
+            state.timer = Some(self.after(INCOMING_RING, move |engine| {
+                engine.ring_timed_out(generation)
+            }));
+            vec![event]
+        };
+        self.emit(events);
+    }
+
+    fn on_call_ringing(&self, callee_id: String) {
+        let events = {
+            let mut state = self.state.lock();
+            match &state.call {
+                CallState::Outgoing {
+                    teammate_id,
+                    ringing: false,
+                } if *teammate_id == callee_id => {}
+                _ => return,
+            }
+            vec![state.transition(CallState::Outgoing {
+                teammate_id: callee_id,
+                ringing: true,
+            })]
+        };
+        self.emit(events);
+    }
+
+    fn fail_outgoing(&self, teammate: Option<&str>, failure: CallFailure) {
+        let events = {
+            let mut state = self.state.lock();
+            let CallState::Outgoing { teammate_id, .. } = &state.call else {
+                return;
+            };
+            if teammate.is_some_and(|t| t != teammate_id) {
+                return;
+            }
+            vec![
+                state.transition(CallState::Idle),
+                EngineEvent::CallFailed { failure },
+            ]
+        };
+        self.emit(events);
+    }
+
+    fn on_call_tokens(self: &Arc<Self>, audio_token: String, participant: String) {
+        let (events, generation) = {
+            let mut state = self.state.lock();
+            // Only the device that placed or accepted the call joins it.
+            let ours = state.awaiting_tokens
+                && matches!(
+                    state.call,
+                    CallState::Outgoing { .. } | CallState::Connecting { .. }
+                )
+                && state.peer() == Some(participant.as_str());
+            if !ours {
+                log::info!("engine: tokens for a call on another device, ignoring");
+                return;
+            }
+            if let Some(timer) = state.timer.take() {
+                timer.abort();
+            }
+            let event = state.transition(CallState::Connecting {
+                peer_id: participant.clone(),
+            });
+            state.awaiting_tokens = false;
+            (vec![event], state.generation)
+        };
+        self.emit(events);
+
+        let engine = self.clone();
+        self.runtime.spawn(async move {
+            let weak = Arc::downgrade(&engine);
+            let joined = match engine.api.livekit_url().await {
+                Ok(url) => {
+                    ActiveCall::connect(&url, &audio_token, move |event| {
+                        if let Some(engine) = weak.upgrade() {
+                            engine.on_call_event(generation, event);
+                        }
+                    })
+                    .await
+                }
+                Err(e) => Err(format!("asking for the call server: {e}")),
+            };
+            engine.joined(generation, participant, joined).await;
+        });
+    }
+
+    async fn joined(&self, generation: u64, peer_id: String, joined: Result<ActiveCall, String>) {
+        match joined {
+            Ok(active) => {
+                let outcome = {
+                    let mut state = self.state.lock();
+                    if state.generation == generation {
+                        state.active = Some(active);
+                        Ok(state.transition(CallState::Active {
+                            peer_id,
+                            muted: false,
+                        }))
+                    } else {
+                        Err(active)
+                    }
+                };
+                match outcome {
+                    Ok(event) => self.emit([event]),
+                    // Hung up while connecting.
+                    Err(active) => active.leave().await,
+                }
+            }
+            Err(message) => {
+                log::error!("engine: joining the call failed: {message}");
+                let events = {
+                    let mut state = self.state.lock();
+                    if state.generation != generation {
+                        return;
+                    }
+                    state.send(ClientMessage::CallEnd {
+                        participant_id: peer_id,
+                    });
+                    vec![
+                        state.transition(CallState::Idle),
+                        EngineEvent::CallFailed {
+                            failure: CallFailure::Media { message },
+                        },
+                    ]
+                };
+                self.emit(events);
+            }
+        }
+    }
+
+    fn on_call_event(&self, generation: u64, event: CallEvent) {
+        if self.state.lock().generation != generation {
+            return;
+        }
+        match event {
+            CallEvent::Participants(names) => {
+                self.emit([EngineEvent::ParticipantsChanged { names }])
+            }
+            CallEvent::Disconnected => self.end_call_locally(true),
+        }
+    }
+
+    // ---- Timers ----
+
+    fn ring_timed_out(&self, generation: u64) {
+        let events = {
+            let mut state = self.state.lock();
+            if state.generation != generation {
+                return;
+            }
+            match state.call.clone() {
+                CallState::Outgoing { teammate_id, .. } => {
+                    state.send(ClientMessage::CallEnd {
+                        participant_id: teammate_id,
+                    });
+                    vec![
+                        state.transition(CallState::Idle),
+                        EngineEvent::CallFailed {
+                            failure: CallFailure::NoAnswer,
+                        },
+                    ]
+                }
+                CallState::Incoming { caller_id } => {
+                    state.send(ClientMessage::CallReject {
+                        caller_id,
+                        reason: "rejected",
+                    });
+                    vec![state.transition(CallState::Idle), EngineEvent::CallEnded]
+                }
+                _ => return,
+            }
+        };
+        self.emit(events);
+    }
+
+    fn tokens_timed_out(&self, generation: u64) {
+        let events = {
+            let mut state = self.state.lock();
+            if state.generation != generation || !state.awaiting_tokens {
+                return;
+            }
+            let CallState::Connecting { peer_id } = state.call.clone() else {
+                return;
+            };
+            state.send(ClientMessage::CallEnd {
+                participant_id: peer_id,
+            });
+            vec![
+                state.transition(CallState::Idle),
+                EngineEvent::CallFailed {
+                    failure: CallFailure::Media {
+                        message: "the call didn't start in time".into(),
+                    },
+                },
+            ]
+        };
+        self.emit(events);
+    }
+
+    fn after(
+        self: &Arc<Self>,
+        delay: Duration,
+        then: impl FnOnce(&Inner) + Send + 'static,
+    ) -> JoinHandle<()> {
+        let engine = Arc::downgrade(self);
+        self.runtime.spawn(async move {
+            tokio::time::sleep(delay).await;
+            if let Some(engine) = engine.upgrade() {
+                then(&engine);
+            }
+        })
+    }
+
+    fn leave(&self, active: Option<ActiveCall>) {
+        if let Some(active) = active {
+            self.runtime.spawn(active.leave());
+        }
+    }
+}
+
+/// The engine against fake servers: one that breaks off the TLS handshake,
+/// one that never answers, and one that goes quiet mid-call. Timings are
+/// shortened under `cfg(test)` (see `signaling.rs`).
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc as std_mpsc;
+
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    struct Recorder(Mutex<std_mpsc::Sender<EngineEvent>>);
+
+    impl EngineListener for Recorder {
+        fn on_event(&self, event: EngineEvent) {
+            let _ = self.0.lock().send(event);
+        }
+    }
+
+    fn signed_in_engine(server: &str) -> (Arc<HoppEngine>, std_mpsc::Receiver<EngineEvent>) {
+        let (tx, rx) = std_mpsc::channel();
+        let engine = HoppEngine::new(server.into(), Arc::new(Recorder(Mutex::new(tx)))).unwrap();
+        engine.set_token(Some("token".into()));
+        (engine, rx)
+    }
+
+    /// The first event `matches` accepts, within `within`.
+    fn wait_for(
+        rx: &std_mpsc::Receiver<EngineEvent>,
+        within: Duration,
+        matches: impl Fn(&EngineEvent) -> bool,
+    ) -> EngineEvent {
+        let deadline = std::time::Instant::now() + within;
+        loop {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            match rx.recv_timeout(left) {
+                Ok(event) if matches(&event) => return event,
+                Ok(_) => {}
+                Err(_) => panic!("no matching event within {within:?}"),
+            }
+        }
+    }
+
+    fn offline(event: &EngineEvent) -> bool {
+        matches!(
+            event,
+            EngineEvent::ConnectionChanged {
+                state: ConnectionState::Offline { .. }
+            }
+        )
+    }
+
+    fn not_connected(event: &EngineEvent) -> bool {
+        matches!(
+            event,
+            EngineEvent::CallFailed {
+                failure: CallFailure::NotConnected
+            }
+        )
+    }
+
+    fn assert_call_refused(engine: &HoppEngine, rx: &std_mpsc::Receiver<EngineEvent>) {
+        engine.call("usr_2".into());
+        wait_for(rx, Duration::from_millis(100), not_connected);
+        assert_eq!(engine.call_state(), CallState::Idle);
+    }
+
+    #[test]
+    fn a_broken_tls_handshake_is_offline_and_calls_are_refused() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut hello = [0u8; 512];
+                let _ = stream.read(&mut hello);
+                // A fatal "internal error" alert, as the broken proxy sent.
+                let _ = stream.write_all(&[0x15, 0x03, 0x01, 0x00, 0x02, 0x02, 0x50]);
+            }
+        });
+
+        let (engine, rx) = signed_in_engine(&format!("https://127.0.0.1:{port}"));
+        let event = wait_for(&rx, Duration::from_secs(2), offline);
+        let EngineEvent::ConnectionChanged {
+            state: ConnectionState::Offline { reason },
+        } = event
+        else {
+            unreachable!()
+        };
+        assert!(reason.contains("secure connection"), "{reason}");
+        assert_call_refused(&engine, &rx);
+    }
+
+    #[test]
+    fn a_server_that_never_answers_is_offline_soon() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            // Takes connections and holds them without a word.
+            let held: Vec<_> = listener.incoming().flatten().collect();
+            drop(held);
+        });
+
+        let (engine, rx) = signed_in_engine(&format!("https://127.0.0.1:{port}"));
+        assert_eq!(engine.connection_state(), ConnectionState::Connecting);
+        wait_for(&rx, Duration::from_secs(2), offline);
+        assert_call_refused(&engine, &rx);
+    }
+
+    /// A WebSocket server like the backend: answers pings until told to go
+    /// quiet, and hands every message it gets to the test.
+    fn fake_backend(
+        listener: std::net::TcpListener,
+        quiet: Arc<AtomicBool>,
+        received: std_mpsc::Sender<String>,
+        to_client: tokio::sync::broadcast::Sender<String>,
+    ) {
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            runtime.block_on(async move {
+                listener.set_nonblocking(true).unwrap();
+                let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+                while let Ok((stream, _)) = listener.accept().await {
+                    let quiet = quiet.clone();
+                    let received = received.clone();
+                    let mut to_client = to_client.subscribe();
+                    tokio::spawn(async move {
+                        let ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+                        let (mut write, mut read) = ws.split();
+                        loop {
+                            tokio::select! {
+                                message = read.next() => {
+                                    let Some(Ok(Message::Text(text))) = message else { return };
+                                    let text = text.to_string();
+                                    let ping = text.contains(r#""type":"ping""#);
+                                    let _ = received.send(text);
+                                    if ping && !quiet.load(Ordering::SeqCst) {
+                                        let pong = r#"{"type":"pong","payload":{"message":"pong"}}"#;
+                                        let _ = write.send(Message::Text(pong.into())).await;
+                                    }
+                                }
+                                Ok(text) = to_client.recv() => {
+                                    let _ = write.send(Message::Text(text.into())).await;
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+        });
+    }
+
+    #[test]
+    fn nothing_sent_offline_arrives_later_and_a_quiet_server_drops_the_call() {
+        let port = {
+            let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            probe.local_addr().unwrap().port()
+        };
+        let (engine, rx) = signed_in_engine(&format!("http://127.0.0.1:{port}"));
+
+        // Nobody listening yet: offline, and calling fails on the spot.
+        wait_for(&rx, Duration::from_secs(2), offline);
+        assert_call_refused(&engine, &rx);
+
+        let quiet = Arc::new(AtomicBool::new(false));
+        let (received_tx, received) = std_mpsc::channel();
+        let (to_client, _) = tokio::sync::broadcast::channel(8);
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+        fake_backend(listener, quiet.clone(), received_tx, to_client.clone());
+
+        wait_for(&rx, Duration::from_secs(2), |e| {
+            matches!(
+                e,
+                EngineEvent::ConnectionChanged {
+                    state: ConnectionState::Connected
+                }
+            )
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        let early: Vec<String> = received.try_iter().collect();
+        assert!(!early.is_empty(), "no pings");
+        assert!(
+            early.iter().all(|m| m.contains(r#""type":"ping""#)),
+            "a message from while offline came through: {early:?}"
+        );
+
+        // Connected: the call goes out, and rings once the server says so.
+        engine.call("usr_2".into());
+        let request = received
+            .recv_timeout(Duration::from_secs(1))
+            .into_iter()
+            .chain(received.try_iter())
+            .find(|m| m.contains("call_request"));
+        assert!(request.is_some_and(|m| m.contains("usr_2")));
+        assert_eq!(
+            engine.call_state(),
+            CallState::Outgoing {
+                teammate_id: "usr_2".into(),
+                ringing: false
+            }
+        );
+        to_client
+            .send(r#"{"type":"call_ringing","payload":{"callee_id":"usr_2"}}"#.into())
+            .unwrap();
+        wait_for(&rx, Duration::from_secs(1), |e| {
+            matches!(
+                e,
+                EngineEvent::CallStateChanged {
+                    state: CallState::Outgoing { ringing: true, .. }
+                }
+            )
+        });
+
+        // The server stops answering: the connection is given up within the
+        // silence limit, and the ringing call with it.
+        quiet.store(true, Ordering::SeqCst);
+        wait_for(&rx, Duration::from_secs(2), |e| {
+            matches!(
+                e,
+                EngineEvent::ConnectionChanged {
+                    state: ConnectionState::Reconnecting { .. }
+                }
+            )
+        });
+        wait_for(&rx, Duration::from_millis(100), not_connected);
+        assert_eq!(engine.call_state(), CallState::Idle);
+    }
+}

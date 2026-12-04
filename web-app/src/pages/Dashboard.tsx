@@ -8,12 +8,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "react-hot-toast";
 import { BACKEND_URLS } from "@/constants";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { BsApple, BsWindows } from "react-icons/bs";
 import { VscTerminalLinux } from "react-icons/vsc";
 import { z } from "zod";
 import CreatableSelect from "react-select/creatable";
 import { AuthenticationDialog } from "@/components/AuthenticationDialog";
+import { appTargetFrom, openApp } from "@/lib/open-app";
 import { SubscriptionSuccessModal } from "@/components/SubscriptionSuccessModal";
 import { usePostHog } from "posthog-js/react";
 import { WindowsDownloadModal } from "@/components/WindowsDownloadModal";
@@ -62,6 +63,9 @@ export function Dashboard() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [showAuthDialog, setShowAuthDialog] = useState(searchParams.get("show_app_token_banner") === "true");
+  // Set when a phone app's sign-in ends here (see appHandoffPath).
+  const appTarget = appTargetFrom(searchParams.get("client"));
+  const handedToApp = useRef(false);
   const [showSubscriptionSuccess, setShowSubscriptionSuccess] = useState(
     searchParams.get("subscription_success") === "true",
   );
@@ -193,6 +197,15 @@ export function Dashboard() {
     select: (data) => data.token,
   });
 
+  // A phone app signs in through a sheet that closes once this page goes to
+  // the app's link: do that as soon as the token is there. The dialog stays
+  // as the way back if it didn't work.
+  useEffect(() => {
+    if (appTarget !== "mobile" || !showAuthDialog || !appAuthToken || handedToApp.current) return;
+    handedToApp.current = true;
+    openApp(appAuthToken, "mobile");
+  }, [appTarget, showAuthDialog, appAuthToken]);
+
   const { mutateAsync: inviteTeammates, isPending: isInviting } = useMutation("post", "/api/auth/send-team-invites");
 
   const { mutateAsync: subscribeToLinuxWaitlist, isPending: isSubscribing } = useMutation(
@@ -283,6 +296,7 @@ export function Dashboard() {
         open={showAuthDialog}
         onOpenChange={onAuthenticationDialogOpenChange}
         appAuthToken={appAuthToken}
+        target={appTarget}
       />
       <SubscriptionSuccessModal open={showSubscriptionSuccess} onOpenChange={onSubscriptionSuccessOpenChange} />
 

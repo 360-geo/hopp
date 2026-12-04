@@ -2,17 +2,31 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CustomIcons } from "@/components/ui/icons";
 import { toast } from "react-hot-toast";
+import { AppTarget, openApp } from "@/lib/open-app";
 
 interface AuthenticationDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   appAuthToken: string | undefined;
+  /** The app that asked to sign in. */
+  target?: AppTarget;
 }
 
-export function AuthenticationDialog({ open, onOpenChange, appAuthToken }: AuthenticationDialogProps) {
+export function AuthenticationDialog({
+  open,
+  onOpenChange,
+  appAuthToken,
+  target = "desktop",
+}: AuthenticationDialogProps) {
+  const device = target === "mobile" ? "phone" : "computer";
+
   const handleOpenHopp = () => {
     if (!appAuthToken) {
       toast.error("Token not ready yet. Please wait or copy manually.");
+      return;
+    }
+    if (target === "mobile") {
+      openApp(appAuthToken, target);
       return;
     }
 
@@ -54,7 +68,7 @@ export function AuthenticationDialog({ open, onOpenChange, appAuthToken }: Authe
             </div>
             <DialogTitle className="text-2xl font-semibold text-foreground">Open Hopp app?</DialogTitle>
             <DialogDescription className="text-muted-foreground">
-              This will launch the Hopp application on your computer
+              This will launch the Hopp application on your {device}
             </DialogDescription>
           </div>
         </DialogHeader>
@@ -63,7 +77,7 @@ export function AuthenticationDialog({ open, onOpenChange, appAuthToken }: Authe
           <Button size="lg" onClick={handleOpenHopp}>
             Open Hopp
           </Button>
-          <p className="text-sm text-gray-500 text-center">This will launch the Hopp application on your computer</p>
+          <p className="text-sm text-gray-500 text-center">This will launch the Hopp application on your {device}</p>
 
           <div className="text-center text-xs text-muted-foreground">
             <p>

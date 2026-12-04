@@ -1,0 +1,4 @@
+[bindings.swift]
+# The C module the XCFramework carries; the Swift bindings import it.
+ffi_module_name = "HoppEngineFFI"
+ffi_module_filename = "HoppEngineFFI"

@@ -183,6 +183,7 @@ export const MessageType = z.enum([
   "call_request",
   "incoming_call",
   "callee_offline",
+  "call_ringing",
   "call_reject",
   "call_accept",
   "call_tokens",

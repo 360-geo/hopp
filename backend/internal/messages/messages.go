@@ -19,6 +19,8 @@ const (
 	MessageTypeIncomingCall MessageType = "incoming_call"
 	// Server -> Client: Callee is offline
 	MessageTypeCalleeOffline MessageType = "callee_offline"
+	// Server -> Client: The call request reached the callee's apps, which ring now (with callee id)
+	MessageTypeCallRinging MessageType = "call_ringing"
 	// Client -> Server: Reject call request (caller id)
 	MessageTypeCallReject MessageType = "call_reject"
 	// Client -> Server: Accept call request (caller id)
@@ -199,6 +201,28 @@ type TeammateOnlinePayload struct {
 type TeammateOnlineMessage struct {
 	Type    MessageType           `json:"type"`
 	Payload TeammateOnlinePayload `json:"payload"`
+}
+
+// CallRingingPayload represents the payload for call ringing messages
+type CallRingingPayload struct {
+	CalleeID string `json:"callee_id"`
+}
+
+// CallRingingMessage tells the caller that its call request went out, so it
+// only plays the ringback tone for a call that really rings.
+type CallRingingMessage struct {
+	Type    MessageType        `json:"type"`
+	Payload CallRingingPayload `json:"payload"`
+}
+
+// NewCallRingingMessage creates a new call ringing message
+func NewCallRingingMessage(calleeID string) *CallRingingMessage {
+	return &CallRingingMessage{
+		Type: MessageTypeCallRinging,
+		Payload: CallRingingPayload{
+			CalleeID: calleeID,
+		},
+	}
 }
 
 // NewCalleeOfflineMessage creates a new callee offline message

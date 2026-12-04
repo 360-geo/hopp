@@ -1,0 +1,14 @@
+# UniFFI's bindings generator, apart from the engine so running it doesn't
+# build libwebrtc for the Mac. Same uniffi version as the engine.
+[package]
+name = "hopp_engine_bindgen"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "main.rs"
+
+[dependencies]
+uniffi = { version = "=0.31.2", features = ["cli"] }

@@ -25,6 +25,7 @@ import { PostHogProvider } from "posthog-js/react";
 import { PostHogConfig } from "posthog-js";
 import { InvitationHandler } from "./pages/InvitationHandler";
 import { useCookies } from "react-cookie";
+import { appHandoffPath, appTargetFrom, openApp } from "@/lib/open-app";
 
 const posthogOptions: Partial<PostHogConfig> = {
   api_host: "https://eu.i.posthog.com",
@@ -263,7 +264,9 @@ const router = createBrowserRouter([
           {
             path: "",
             element: <LoginForm />,
-            loader: async () => {
+            loader: async ({ request }) => {
+              // The phone apps sign in with ?client=mobile.
+              const target = appTargetFrom(new URL(request.url).searchParams.get("client"));
               try {
                 // There might be a case that the user is authenticated but on a new tab,
                 // the token does not exist in state.
@@ -280,6 +283,10 @@ const router = createBrowserRouter([
                 }
 
                 const authToken = useHoppStore.getState().authToken;
+                if (authToken && target === "mobile") {
+                  // The dashboard opens the phone app (see appHandoffPath).
+                  return redirect(appHandoffPath(target));
+                }
                 if (authToken) {
                   const response = await fetch(BACKEND_URLS.AUTHENTICATE_APP, {
                     headers: {
@@ -292,11 +299,11 @@ const router = createBrowserRouter([
                   toast.success("Opening Hopp app...", { duration: 1_000 });
 
                   // Open the app with the token
-                  window.open(`hopp:///authenticate?token=${data.token}`, "_blank");
+                  openApp(data.token, target);
 
-                  return redirect("/dashboard?show_app_token_banner=true");
+                  return redirect(appHandoffPath(target));
                 } else {
-                  return redirect("/login?redirect_to_app=true");
+                  return redirect(`/login?redirect_to_app=${target === "mobile" ? "mobile" : "true"}`);
                 }
               } catch (error) {
                 toast.error("Failed to authenticate app, go to settings page and copy manually your token");

@@ -405,7 +405,27 @@ func initiateCall(ctx echo.Context, s *common.ServerState, ws *websocket.Conn, r
 		return
 	}
 
-	s.Redis.Publish(rdbCtx, calleeChannelID, msgJSON)
+	receivers, err := s.Redis.Publish(rdbCtx, calleeChannelID, msgJSON).Result()
+	if err != nil {
+		ctx.Logger().Error("Error publishing incoming call: ", err)
+		s.Redis.Del(rdbCtx, dedupeKey)
+		sendWSErrorMessage(ws, "Call service temporarily unavailable")
+		return
+	}
+	if receivers == 0 {
+		// The callee went offline since the check above.
+		s.Redis.Del(rdbCtx, dedupeKey)
+		sendCalleeOfflineMessage(ctx, ws, calleeID)
+		return
+	}
+
+	// Only now may the caller's app play the ringback tone.
+	ringing, err := json.Marshal(messages.NewCallRingingMessage(calleeID))
+	if err != nil {
+		ctx.Logger().Error("Error marshalling call ringing message: ", err)
+		return
+	}
+	ws.WriteMessage(websocket.TextMessage, ringing)
 }
 
 // TODO: Add a method that "forwards" messages from WS (client 1) -> Redis -> WS (client 2)

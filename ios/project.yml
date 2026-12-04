@@ -1,0 +1,62 @@
+# XcodeGen spec for the Hopp iPhone app. After changing it, regenerate the
+# project with `xcodegen generate` in this folder (brew install xcodegen).
+# Build the engine first: ../engine/scripts/build-ios.sh
+name: Hopp
+options:
+  bundleIdPrefix: nl.360geo
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Fill in once the Apple Developer account exists; the simulator doesn't need it.
+    DEVELOPMENT_TEAM: ""
+targets:
+  Hopp:
+    type: application
+    platform: iOS
+    sources:
+      - path: Hopp
+      # Built by ../engine/scripts/build-ios.sh, not checked in.
+      - path: HoppEngine/hopp_engine.swift
+        group: HoppEngine
+        optional: true
+    dependencies:
+      - framework: HoppEngine/HoppEngineFFI.xcframework
+        embed: false
+      # What libwebrtc and the engine's TLS need (webrtc-sys/build.rs lists them).
+      - sdk: AVFoundation.framework
+      - sdk: AudioToolbox.framework
+      - sdk: CoreAudio.framework
+      - sdk: CoreGraphics.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreVideo.framework
+      - sdk: GLKit.framework
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: Network.framework
+      - sdk: OpenGLES.framework
+      - sdk: QuartzCore.framework
+      - sdk: Security.framework
+      - sdk: VideoToolbox.framework
+    info:
+      path: Hopp/Info.plist
+      properties:
+        CFBundleDisplayName: Hopp
+        NSMicrophoneUsageDescription: Hopp uses the microphone for calls with your teammates.
+        # Keep the call going with the screen locked.
+        UIBackgroundModes: [audio, voip]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: nl.360geo.hopp.ios
+        TARGETED_DEVICE_FAMILY: "1"
+        # libwebrtc's Objective-C categories only load with -ObjC; it's C++ inside.
+        OTHER_LDFLAGS: ["-ObjC", "-lc++"]
+        DEAD_CODE_STRIPPING: YES
+        GENERATE_INFOPLIST_FILE: NO

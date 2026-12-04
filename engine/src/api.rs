@@ -1,0 +1,227 @@
+//! The backend's REST API (`backend/api-files/openapi.yaml`) and its URLs.
+
+use std::sync::Arc;
+
+use parking_lot::Mutex;
+use reqwest::StatusCode;
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
+use url::Url;
+
+use crate::EngineError;
+
+/// The signed-in user.
+#[derive(Debug, Clone, Deserialize, uniffi::Record)]
+pub struct Profile {
+    pub id: String,
+    pub first_name: String,
+    pub last_name: String,
+    pub email: String,
+    #[serde(default)]
+    pub avatar_url: String,
+}
+
+/// Someone on the user's team.
+#[derive(Debug, Clone, Deserialize, uniffi::Record)]
+pub struct Teammate {
+    pub id: String,
+    pub first_name: String,
+    pub last_name: String,
+    #[serde(default)]
+    pub avatar_url: String,
+    /// Connected to Hopp right now, so callable.
+    #[serde(default)]
+    pub is_active: bool,
+    /// Connected, but away from the keyboard for a while.
+    #[serde(default)]
+    pub is_idle: bool,
+}
+
+#[derive(Clone)]
+pub(crate) struct Api {
+    inner: Arc<ApiInner>,
+}
+
+struct ApiInner {
+    /// `https://host/`, without a path.
+    base: Url,
+    http: reqwest::Client,
+    token: Mutex<Option<String>>,
+    livekit_url: Mutex<Option<String>>,
+}
+
+impl Api {
+    /// `server` is the backend's host as the desktop app's settings take it
+    /// (`hopp.example.com`), or a full `https://` URL.
+    pub(crate) fn new(server: &str) -> Result<Self, EngineError> {
+        let base = parse_server(server)?;
+        let http = reqwest::Client::builder()
+            .user_agent(concat!("HoppEngine/", env!("CARGO_PKG_VERSION")))
+            // A server that takes the connection but never answers must not
+            // leave the app waiting for good.
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(20))
+            .build()
+            .map_err(|e| EngineError::Network {
+                message: e.to_string(),
+            })?;
+        Ok(Self {
+            inner: Arc::new(ApiInner {
+                base,
+                http,
+                token: Mutex::new(None),
+                livekit_url: Mutex::new(None),
+            }),
+        })
+    }
+
+    pub(crate) fn set_token(&self, token: Option<String>) {
+        *self.inner.token.lock() = token;
+    }
+
+    pub(crate) fn token(&self) -> Option<String> {
+        self.inner.token.lock().clone()
+    }
+
+    /// The web app's sign-in page for the mobile apps. Once signed in it
+    /// navigates to `hopp:///authenticate?token=…`.
+    pub(crate) fn login_url(&self) -> String {
+        let mut url = self.inner.base.join("login-app").expect("static path");
+        url.query_pairs_mut().append_pair("client", "mobile");
+        url.into()
+    }
+
+    /// The signaling WebSocket, authenticated with `token`.
+    pub(crate) fn websocket_url(&self, token: &str) -> Url {
+        let mut url = self
+            .inner
+            .base
+            .join("api/auth/websocket")
+            .expect("static path");
+        let scheme = if url.scheme() == "http" { "ws" } else { "wss" };
+        url.set_scheme(scheme)
+            .expect("ws and wss are valid schemes");
+        url.query_pairs_mut().append_pair("token", token);
+        url
+    }
+
+    pub(crate) async fn profile(&self) -> Result<Profile, EngineError> {
+        self.get("api/auth/user").await
+    }
+
+    pub(crate) async fn teammates(&self) -> Result<Vec<Teammate>, EngineError> {
+        self.get("api/auth/teammates").await
+    }
+
+    /// The LiveKit server calls connect to. Asked once per engine.
+    pub(crate) async fn livekit_url(&self) -> Result<String, EngineError> {
+        if let Some(url) = self.inner.livekit_url.lock().clone() {
+            return Ok(url);
+        }
+        #[derive(Deserialize)]
+        struct Response {
+            url: String,
+        }
+        let Response { url } = self.get("api/auth/livekit/server-url").await?;
+        *self.inner.livekit_url.lock() = Some(url.clone());
+        Ok(url)
+    }
+
+    async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, EngineError> {
+        let token = self.token().ok_or(EngineError::NotSignedIn)?;
+        let url = self.inner.base.join(path).expect("static path");
+        let response = self
+            .inner
+            .http
+            .get(url)
+            .bearer_auth(token)
+            .send()
+            .await
+            .map_err(network)?;
+        match response.status() {
+            StatusCode::UNAUTHORIZED => Err(EngineError::SessionExpired),
+            status if !status.is_success() => Err(EngineError::Server {
+                status: status.as_u16(),
+            }),
+            _ => response.json().await.map_err(network),
+        }
+    }
+}
+
+fn network(e: reqwest::Error) -> EngineError {
+    EngineError::Network {
+        message: e.to_string(),
+    }
+}
+
+fn parse_server(server: &str) -> Result<Url, EngineError> {
+    let server = server.trim().trim_end_matches('/');
+    let invalid = |message: String| EngineError::InvalidServer { message };
+    if server.is_empty() {
+        return Err(invalid("empty".into()));
+    }
+    let with_scheme = if server.contains("://") {
+        server.to_owned()
+    } else {
+        format!("https://{server}")
+    };
+    let mut url = Url::parse(&with_scheme).map_err(|e| invalid(e.to_string()))?;
+    if !matches!(url.scheme(), "https" | "http") || url.host().is_none() {
+        return Err(invalid(server.to_owned()));
+    }
+    url.set_path("/");
+    url.set_query(None);
+    url.set_fragment(None);
+    Ok(url)
+}
+
+/// The token in the sign-in page's `hopp:///authenticate?token=…` link.
+pub(crate) fn token_from_callback(url: &str) -> Option<String> {
+    let url = Url::parse(url).ok()?;
+    if url.scheme() != "hopp" {
+        return None;
+    }
+    url.query_pairs()
+        .find(|(key, _)| key == "token")
+        .map(|(_, value)| value.into_owned())
+        .filter(|token| !token.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_urls_from_a_bare_host() {
+        let api = Api::new("hopp.example.com").unwrap();
+        assert_eq!(
+            api.login_url(),
+            "https://hopp.example.com/login-app?client=mobile"
+        );
+        assert_eq!(
+            api.websocket_url("a b").as_str(),
+            "wss://hopp.example.com/api/auth/websocket?token=a+b"
+        );
+    }
+
+    #[test]
+    fn accepts_full_urls_and_local_http() {
+        let api = Api::new("http://localhost:1926/").unwrap();
+        assert_eq!(
+            api.websocket_url("t").as_str(),
+            "ws://localhost:1926/api/auth/websocket?token=t"
+        );
+        assert!(Api::new("").is_err());
+        assert!(Api::new("ftp://example.com").is_err());
+    }
+
+    #[test]
+    fn reads_the_token_from_the_callback() {
+        assert_eq!(
+            token_from_callback("hopp:///authenticate?token=abc.def"),
+            Some("abc.def".into())
+        );
+        assert_eq!(token_from_callback("https://evil.example/?token=x"), None);
+        assert_eq!(token_from_callback("hopp:///authenticate"), None);
+    }
+}

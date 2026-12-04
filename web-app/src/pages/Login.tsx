@@ -20,6 +20,7 @@ import { useAPI } from "@/hooks/useQueryClients";
 import { AnimatedTooltip } from "@/components/ui/animated-tooltip";
 import { Turnstile, TurnstileHandle } from "@/components/Turnstile";
 import { isTurnstileEnabled } from "@/lib/turnstile";
+import { appHandoffPath, appTargetFrom, openApp } from "@/lib/open-app";
 
 const people = [
   {
@@ -137,7 +138,7 @@ export function LoginForm({ className, isInvitation = false, ...props }: LoginFo
     // and needs to login first to get a token
     const redirectToApp = searchParams.get("redirect_to_app");
     if (redirectToApp) {
-      setCookie("redirect_to_app", true, {
+      setCookie("redirect_to_app", redirectToApp === "mobile" ? "mobile" : true, {
         expires: new Date(Date.now() + 1000 * 60 * 15), // 15 minutes
       });
     }
@@ -155,11 +156,13 @@ export function LoginForm({ className, isInvitation = false, ...props }: LoginFo
     if (token) {
       // If the user should redirect to the app, handle it here before setting auth
       if (cookies.redirect_to_app) {
+        const target = appTargetFrom(cookies.redirect_to_app);
         removeCookie("redirect_to_app");
         removeCookie("redirect_after_login");
-        window.open(`hopp:///authenticate?token=${token}`, "_blank");
+        // A phone app is opened from the dashboard (see appHandoffPath).
+        if (target === "desktop") openApp(token, target);
         setAuthToken(token);
-        navigate("/dashboard?show_app_token_banner=true");
+        navigate(appHandoffPath(target));
       } else {
         setAuthToken(token);
         // Navigate to redirect URL if set, otherwise go to dashboard
@@ -224,11 +227,13 @@ export function LoginForm({ className, isInvitation = false, ...props }: LoginFo
       if (data.token) {
         // If the user should redirect to the app, handle it before setting auth
         if (cookies.redirect_to_app) {
+          const target = appTargetFrom(cookies.redirect_to_app);
           removeCookie("redirect_to_app");
           removeCookie("redirect_after_login");
-          window.open(`hopp:///authenticate?token=${data.token}`, "_blank");
+          // A phone app is opened from the dashboard (see appHandoffPath).
+          if (target === "desktop") openApp(data.token, target);
           setAuthToken(data.token);
-          navigate("/dashboard?show_app_token_banner=true");
+          navigate(appHandoffPath(target));
         } else {
           // Set auth token - Providers will handle redirect_after_login cookie
           setAuthToken(data.token);
