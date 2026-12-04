@@ -17,9 +17,9 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    # App Store Connect takes digits only, so 1.4.0-beta.2 is version 1.4.0,
-    # build 2; a second upload of that beta is build 2.1. Each upload needs a
-    # higher build: pass it to xcodebuild (CURRENT_PROJECT_VERSION=…).
+    # The release workflow sets both: the version (the iPhone's without a
+    # beta suffix, as App Store Connect takes digits only) and, as the build,
+    # its run number, which only goes up: Sparkle and TestFlight compare it.
     MARKETING_VERSION: "1.4.0"
     CURRENT_PROJECT_VERSION: "1"
     # The backend the apps sign in to by default, set by whoever builds a

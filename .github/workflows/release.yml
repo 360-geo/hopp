@@ -1,22 +1,34 @@
 name: "Build Hopp Release"
 
-# 360Geo fork: Apple Silicon Macs only, updates served from this repo's
-# releases. Signed with 360GEO's Developer ID and notarized once the secrets
-# DEVELOPER_ID_CERTIFICATE(_PASSWORD) and APPLE_API_KEY_P8/_ID/APPLE_API_ISSUER
-# are there; until then with our own certificate, unnotarized. Publish the
-# draft release when it's done; the apps update from the latest published release.
+# 360GEO's native Hopp: the Mac app for Apple silicon, signed with 360GEO's
+# Developer ID and notarized, and the iPhone app, uploaded to TestFlight for
+# internal testing (it never goes to the App Store). The Mac job makes a draft
+# release; publish it when it's done, and the apps update from it:
+#
+#   Hopp.dmg               a new install
+#   Hopp.zip, appcast.xml  updates of the native app (Sparkle)
+#   Hopp.app.tar.gz(.sig), latest.json
+#                          the desktop app's own updater, which replaces the
+#                          Tauri app with the native one
+#
+# A version with a suffix (v1.4.0-beta.3) is a pre-release: only apps on the
+# beta channel take it (see update-channels.yml), and it never becomes Latest.
+#
+# Secrets: DEVELOPER_ID_CERTIFICATE(_PASSWORD), APPLE_API_KEY_P8/_ID,
+# APPLE_API_ISSUER, SPARKLE_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY and
+# HOPP_SERVER; variable SPARKLE_PUBLIC_KEY.
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g., v0.0.33)"
+        description: "Release version (e.g., v1.4.0 or v1.4.0-beta.3)"
         required: true
         type: string
       release_name:
         description: "Release name"
         required: false
-        default: "Hopp Release"
+        default: "Hopp"
         type: string
       branch:
         description: "Branch to build from"
@@ -28,6 +40,23 @@ on:
         required: false
         default: ""
         type: string
+      testflight:
+        description: "Upload the iPhone app to TestFlight too"
+        required: false
+        default: true
+        type: boolean
+
+env:
+  # libyuv comes from chromium.googlesource.com, whose clones fail now and
+  # then with cargo's built-in git; the git CLI with retries holds up.
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  CARGO_NET_RETRY: "10"
+  # Thin LTO optimises in parallel, where the crates' own fat LTO with one
+  # codegen unit spends some ten minutes per binary on a single core. The
+  # heavy lifting is libwebrtc's C++, which comes prebuilt either way.
+  CARGO_PROFILE_RELEASE_LTO: "thin"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+  VERSION: ${{ inputs.version }}
 
 jobs:
   prepare-notes:
@@ -38,7 +67,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.branch }}
+          ref: ${{ inputs.branch }}
           fetch-depth: 0
           fetch-tags: true
 
@@ -46,10 +75,10 @@ jobs:
         id: cliff_args
         shell: bash
         run: |
-          if [[ -n "${{ github.event.inputs.from_ref }}" ]]; then
-            echo "args=--tag ${{ github.event.inputs.version }} --strip header ${{ github.event.inputs.from_ref }}..HEAD" >> "$GITHUB_OUTPUT"
+          if [[ -n "${{ inputs.from_ref }}" ]]; then
+            echo "args=--tag $VERSION --strip header ${{ inputs.from_ref }}..HEAD" >> "$GITHUB_OUTPUT"
           else
-            echo "args=--unreleased --tag ${{ github.event.inputs.version }} --strip header" >> "$GITHUB_OUTPUT"
+            echo "args=--unreleased --tag $VERSION --strip header" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Generate changelog
@@ -72,72 +101,64 @@ jobs:
             echo "HOPP_EOF"
           } >> "$GITHUB_OUTPUT"
 
-  # Build for all platforms using matrix strategy
-  build-release:
+  mac:
+    name: Mac app
     needs: prepare-notes
+    runs-on: macos-26
+    timeout-minutes: 180
     permissions:
       contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: "macos-26"
-            args: "--target aarch64-apple-darwin --config src-tauri/tauri.conf.rel.json"
-            target: "aarch64-apple-darwin"
-
-    runs-on: ${{ matrix.platform }}
     env:
-      # libyuv comes from chromium.googlesource.com, whose clones fail now
-      # and then with cargo's built-in git; the git CLI with retries holds up.
-      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
-      CARGO_NET_RETRY: "10"
-      # Thin LTO optimises in parallel, where the crates' own fat LTO with one
-      # codegen unit spends some ten minutes per binary on a single core. The
-      # heavy lifting is libwebrtc's C++, which comes prebuilt either way.
-      CARGO_PROFILE_RELEASE_LTO: "thin"
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      APP: ${{ github.workspace }}/out/Hopp.app
+      SPM: ${{ github.workspace }}/.spm
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.branch }}
+          ref: ${{ inputs.branch }}
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "lts/*"
-          cache: "yarn"
-          cache-dependency-path: yarn.lock
-
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Install Yarn
-        run: corepack prepare yarn@stable --activate
+      # Before anything is built: a release that can't be signed, notarized
+      # or update the apps isn't one.
+      - name: Check the secrets
+        env:
+          DEVELOPER_ID_CERTIFICATE: ${{ secrets.DEVELOPER_ID_CERTIFICATE }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          HOPP_SERVER: ${{ secrets.HOPP_SERVER }}
+        run: |
+          missing=()
+          for name in DEVELOPER_ID_CERTIFICATE APPLE_API_KEY_P8 SPARKLE_PRIVATE_KEY SPARKLE_PUBLIC_KEY TAURI_SIGNING_PRIVATE_KEY HOPP_SERVER; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Missing secrets or variables: ${missing[*]}"
+            exit 1
+          fi
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: aarch64-apple-darwin
 
       # hopp_core changes only with core/, which most releases leave alone,
       # so the build of this very tree is reused when there is one.
       - name: Key the core build
         id: core_key
-        shell: bash
         run: |
-          echo "key=hopp-core-${{ matrix.target }}-lto-$CARGO_PROFILE_RELEASE_LTO-rust-$(rustc -V | cut -d' ' -f2)-$(git rev-parse HEAD:core)" >> "$GITHUB_OUTPUT"
+          echo "key=hopp-core-aarch64-apple-darwin-lto-$CARGO_PROFILE_RELEASE_LTO-rust-$(rustc -V | cut -d' ' -f2)-$(git rev-parse HEAD:core)" >> "$GITHUB_OUTPUT"
 
       - name: Reuse the core build
         id: core_cache
         uses: actions/cache/restore@v4
         with:
-          # Where core/build.rs has the linker put it, for Tauri's externalBin.
-          path: core/target/release/hopp_core-${{ matrix.target }}
+          # Where core/build.rs has the linker put it, whatever the target.
+          path: core/target/release/hopp_core
           key: ${{ steps.core_key.outputs.key }}
 
       # The compiled dependencies (WebRTC and LiveKit among them), from the
-      # last release built on this branch: the core's only when it's built.
+      # last release built on this branch: only when the core is built.
       - name: Cache the core's Cargo build
         if: steps.core_cache.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@v2
@@ -145,123 +166,10 @@ jobs:
           key: core
           workspaces: core -> target
 
-      - name: Cache the app's Cargo build
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: tauri
-          workspaces: tauri/src-tauri -> target
-
-      - name: Install Task
-        uses: arduino/setup-task@v2
-        with:
-          version: 3.x
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Install dependencies (Ubuntu only)
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.0-dev libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-
-      - name: Install frontend dependencies
-        shell: bash
-        run: |
-          yarn install
-
-      - name: Map target to OS/ARCH for Task
-        shell: bash
-        id: task_vars
-        run: |
-          # Map from Rust target triple to task format
-          case "${{ matrix.target }}" in
-            "aarch64-apple-darwin")
-              echo "task_os=mac" >> $GITHUB_OUTPUT
-              echo "task_arch=arm64" >> $GITHUB_OUTPUT
-              ;;
-            "x86_64-apple-darwin")
-              echo "task_os=mac" >> $GITHUB_OUTPUT
-              echo "task_arch=x64" >> $GITHUB_OUTPUT
-              ;;
-            "x86_64-pc-windows-msvc")
-              echo "task_os=win" >> $GITHUB_OUTPUT
-              echo "task_arch=x64" >> $GITHUB_OUTPUT
-              ;;
-            *)
-              echo "task_os=linux" >> $GITHUB_OUTPUT
-              echo "task_arch=x64" >> $GITHUB_OUTPUT
-              ;;
-          esac
-
-      # 360GEO's Developer ID when the secrets have it, else our self-signed
-      # certificate, which Tauri's own import (trusted identities only) can't
-      # take: so the keychain is set up here, for codesign. Tauri signs with
-      # APPLE_SIGNING_IDENTITY, and notarizes when APPLE_API_KEY_PATH is set.
-      - name: Import code signing certificate
-        env:
-          DEVELOPER_ID_CERTIFICATE: ${{ secrets.DEVELOPER_ID_CERTIFICATE }}
-          DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: |
-          if [ -n "$DEVELOPER_ID_CERTIFICATE" ]; then
-            certificate="$DEVELOPER_ID_CERTIFICATE"
-            password="$DEVELOPER_ID_CERTIFICATE_PASSWORD"
-            identity="Developer ID Application: 360GEO B.V. (AD9N3JU7P5)"
-          else
-            certificate="$APPLE_CERTIFICATE"
-            password="$APPLE_CERTIFICATE_PASSWORD"
-            identity="360Geo Hopp Code Signing"
-          fi
-          KEYCHAIN_PASSWORD=$(openssl rand -hex 16)
-          echo "$certificate" | base64 --decode > certificate.p12
-          security create-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
-          security default-keychain -s build.keychain
-          security list-keychains -d user -s build.keychain
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
-          security set-keychain-settings -t 3600 -u build.keychain
-          security import certificate.p12 -k build.keychain -P "$password" -T /usr/bin/codesign
-          rm certificate.p12
-          if [ -n "$DEVELOPER_ID_CERTIFICATE" ]; then
-            # The intermediate that issued Developer ID certificates, for the chain.
-            curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o DeveloperIDG2CA.cer
-            security import DeveloperIDG2CA.cer -k build.keychain
-            rm DeveloperIDG2CA.cer
-          fi
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" build.keychain
-          security find-identity -p codesigning build.keychain
-          echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
-          # Apple notarizes Developer ID builds only.
-          if [ -n "$DEVELOPER_ID_CERTIFICATE" ] && [ -n "$APPLE_API_KEY_P8" ]; then
-            key="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY_ID.p8"
-            printf '%s\n' "$APPLE_API_KEY_P8" > "$key"
-            {
-              echo "APPLE_API_KEY=$APPLE_API_KEY_ID"
-              echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"
-              echo "APPLE_API_KEY_PATH=$key"
-            } >> "$GITHUB_ENV"
-            echo "Signing with Developer ID, notarizing"
-          else
-            echo "Signing with $identity, not notarizing"
-          fi
-
-      - name: Set app version from the release version
-        shell: bash
-        run: |
-          version="${{ github.event.inputs.version }}"
-          version="${version#v}"
-          jq --arg version "$version" '.version = $version' tauri/src-tauri/tauri.conf.json > tauri.conf.json.tmp
-          mv tauri.conf.json.tmp tauri/src-tauri/tauri.conf.json
-          echo "App version: $version"
-
-      - name: Run core:release task
+      - name: Build the core
         if: steps.core_cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          cd core
-          task release OS=${{ steps.task_vars.outputs.task_os }} ARCH=${{ steps.task_vars.outputs.task_arch }}
+        working-directory: core
+        run: cargo build --release --target aarch64-apple-darwin
 
       # Saved straight away, so a release that fails later (notarizing, say)
       # doesn't build it again.
@@ -269,51 +177,228 @@ jobs:
         if: steps.core_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: core/target/release/hopp_core-${{ matrix.target }}
+          path: core/target/release/hopp_core
           key: ${{ steps.core_key.outputs.key }}
 
-      - name: Set Vite environment variables
-        shell: bash
-        id: vite_vars
+      - name: Cache the engine's Cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: engine-mac
+          workspaces: engine -> target
+
+      # The Mac slice signals only: no WebRTC, so it builds in a minute or two.
+      - name: Build the engine
+        run: engine/scripts/build-apple.sh --only mac
+
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: .spm
+          key: spm-${{ hashFiles('apple/Hopp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+
+      # Signed ad hoc here; sign-mac.sh signs it for Developer ID below.
+      - name: Build the app
+        env:
+          HOPP_SERVER: ${{ secrets.HOPP_SERVER }}
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
         run: |
-          # Set VITE_BOTTOM_ARROW based on platform (true for Windows, false for others)
-          if [[ "${{ matrix.target }}" == *"windows"* ]]; then
-            echo "vite_bottom_arrow=true" >> $GITHUB_OUTPUT
-            echo "vite_os=windows" >> $GITHUB_OUTPUT
-          elif [[ "${{ matrix.target }}" == *"linux"* ]]; then
-            echo "vite_bottom_arrow=false" >> $GITHUB_OUTPUT
-            echo "vite_os=linux" >> $GITHUB_OUTPUT
+          xcodebuild build -quiet \
+            -project apple/Hopp.xcodeproj -scheme HoppMac -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" -clonedSourcePackagesDirPath "$SPM" \
+            MARKETING_VERSION="${VERSION#v}" \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            HOPP_SERVER="$HOPP_SERVER" \
+            SPARKLE_PUBLIC_KEY="$SPARKLE_PUBLIC_KEY" \
+            HOPP_CORE_PATH="$GITHUB_WORKSPACE/core/target/release/hopp_core" \
+            CODE_SIGN_IDENTITY=-
+          mkdir -p out
+          ditto "$RUNNER_TEMP/dd/Build/Products/Release/Hopp.app" "$APP"
+          test -x "$APP/Contents/MacOS/hopp_core"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" -c "Print :CFBundleVersion" "$APP/Contents/Info.plist"
+
+      - name: Import the Developer ID certificate
+        env:
+          DEVELOPER_ID_CERTIFICATE: ${{ secrets.DEVELOPER_ID_CERTIFICATE }}
+          DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+        run: |
+          keychain_password=$(openssl rand -hex 16)
+          echo "$DEVELOPER_ID_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$keychain_password" build.keychain
+          security default-keychain -s build.keychain
+          security list-keychains -d user -s build.keychain
+          security unlock-keychain -p "$keychain_password" build.keychain
+          security set-keychain-settings -t 3600 -u build.keychain
+          security import "$RUNNER_TEMP/certificate.p12" -k build.keychain -P "$DEVELOPER_ID_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          # The intermediate that issued Developer ID certificates, for the chain.
+          curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k build.keychain
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" build.keychain
+          security find-identity -p codesigning build.keychain
+          key="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY_ID.p8"
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$key"
+          echo "APPLE_API_KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      - name: Sign the app
+        run: |
+          apple/scripts/sign-mac.sh "$APP" "Developer ID Application: 360GEO B.V. (AD9N3JU7P5)"
+
+      # Notarizing the disk image notarizes the app in it too, so one round
+      # with Apple covers the image, and the app the updates carry.
+      - name: Make the disk image and notarize it
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          stage="$RUNNER_TEMP/dmg"
+          mkdir -p "$stage"
+          ditto "$APP" "$stage/Hopp.app"
+          ln -s /Applications "$stage/Applications"
+          # hdiutil fails now and then on the runners with "Resource busy".
+          for attempt in 1 2 3; do
+            hdiutil create -volname Hopp -srcfolder "$stage" -fs HFS+ -format UDZO -ov out/Hopp.dmg && break
+            [ "$attempt" = 3 ] && exit 1
+            sleep 10
+          done
+          codesign --sign "Developer ID Application: 360GEO B.V. (AD9N3JU7P5)" --timestamp out/Hopp.dmg
+          xcrun notarytool submit out/Hopp.dmg \
+            --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" \
+            --wait --timeout 2h --output-format json > "$RUNNER_TEMP/notary.json"
+          cat "$RUNNER_TEMP/notary.json"
+          status=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["status"])' "$RUNNER_TEMP/notary.json")
+          if [ "$status" != "Accepted" ]; then
+            id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$RUNNER_TEMP/notary.json")
+            xcrun notarytool log "$id" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER"
+            exit 1
+          fi
+          xcrun stapler staple out/Hopp.dmg
+          # The app's ticket came with the image's; stapled, the updates open
+          # offline too. Without it, macOS asks Apple online, which also works.
+          if xcrun stapler staple "$APP"; then
+            spctl --assess --type execute --verbose "$APP"
           else
-            echo "vite_bottom_arrow=false" >> $GITHUB_OUTPUT
-            echo "vite_os=macos" >> $GITHUB_OUTPUT
+            echo "::warning::Couldn't staple the app; macOS checks it online instead"
           fi
 
-      - name: Build Tauri app
-        uses: tauri-apps/tauri-action@v0
+      - name: Package the updates
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # APPLE_SIGNING_IDENTITY and the notarization key come from the
-          # certificate step, through GITHUB_ENV.
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
-          VITE_BOTTOM_ARROW: ${{ steps.vite_vars.outputs.vite_bottom_arrow }}
-          VITE_OS: ${{ steps.vite_vars.outputs.vite_os }}
-          SENTRY_DSN_RUST: ${{ secrets.SENTRY_DSN_RUST }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          VITE_SENTRY_DSN_JS: ${{ secrets.VITE_SENTRY_DSN_JS }}
-          VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
-          VITE_POSTHOG_API_KEY: ${{ secrets.VITE_POSTHOG_API_KEY }}
-          VITE_POSTHOG_HOST: ${{ secrets.VITE_POSTHOG_HOST }}
+          NOTES: ${{ needs.prepare-notes.outputs.notes }}
+          REPO: ${{ github.repository }}
+        run: |
+          cd out
+          # Sparkle's: a zip that keeps the app's signature and symlinks.
+          ditto -c -k --sequesterRsrc --keepParent Hopp.app Hopp.zip
+          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle.key"
+          signature=$("$SPM/artifacts/sparkle/Sparkle/bin/sign_update" --ed-key-file "$RUNNER_TEMP/sparkle.key" -p Hopp.zip)
+          rm "$RUNNER_TEMP/sparkle.key"
+          # The Tauri updater's: a tarball it unpacks over the installed app.
+          COPYFILE_DISABLE=1 tar -czf Hopp.app.tar.gz Hopp.app
+          npx --yes @tauri-apps/cli@2 signer sign --password "" Hopp.app.tar.gz
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
+          python3 -I "$GITHUB_WORKSPACE/apple/scripts/update-feeds.py" \
+            --version "${VERSION#v}" --build "$GITHUB_RUN_NUMBER" --tag "$VERSION" --repo "$REPO" \
+            --notes "$RUNNER_TEMP/notes.md" --zip Hopp.zip --zip-signature "$signature" \
+            --tar-signature Hopp.app.tar.gz.sig --out .
+          ls -la
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOTES: ${{ needs.prepare-notes.outputs.notes }}
+          RELEASE_NAME: ${{ inputs.release_name }}
+        run: |
+          assets=(out/Hopp.dmg out/Hopp.zip out/Hopp.app.tar.gz out/Hopp.app.tar.gz.sig out/latest.json out/appcast.xml)
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            gh release upload "$VERSION" "${assets[@]}" --clobber
+          else
+            prerelease=()
+            [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
+            printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
+            gh release create "$VERSION" "${assets[@]}" --draft "${prerelease[@]}" \
+              --target "$(git rev-parse HEAD)" --title "$RELEASE_NAME $VERSION" \
+              --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+
+  ios:
+    name: iPhone app (TestFlight)
+    if: inputs.testflight
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
-          projectPath: tauri
-          args: ${{ matrix.args }}
-          tagName: ${{ github.event.inputs.version }}
-          releaseName: "${{ github.event.inputs.release_name }} ${{ github.event.inputs.version }}"
-          releaseBody: ${{ needs.prepare-notes.outputs.notes }}
-          releaseDraft: true
-          # A version with a suffix (v1.4.0-beta.1) is a pre-release: only apps
-          # on the beta channel take it, and it never becomes "Latest".
-          prerelease: ${{ contains(github.event.inputs.version, '-') }}
-          includeUpdaterJson: true
-          updaterJsonPreferNsis: false
-          updaterJsonKeepUniversal: false
+          ref: ${{ inputs.branch }}
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Cache the engine's Cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: engine-ios
+          workspaces: engine -> target
+
+      # The iPhone slice only: a release needs no simulator.
+      - name: Build the engine
+        run: engine/scripts/build-apple.sh --only ios
+
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: .spm
+          key: spm-${{ hashFiles('apple/Hopp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+
+      # App Store Connect takes digits only: 1.4.0-beta.3 is version 1.4.0,
+      # and the run number the build, which only goes up. Xcode signs with
+      # the API key's team (cloud-managed certificates), so the key needs the
+      # Admin role, or App Manager with access to certificates.
+      - name: Archive and upload to TestFlight
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          HOPP_SERVER: ${{ secrets.HOPP_SERVER }}
+        run: |
+          key="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY_ID.p8"
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$key"
+          auth=(-allowProvisioningUpdates -authenticationKeyPath "$key"
+            -authenticationKeyID "$APPLE_API_KEY_ID" -authenticationKeyIssuerID "$APPLE_API_ISSUER")
+          version="${VERSION#v}"
+          xcodebuild archive -quiet \
+            -project apple/Hopp.xcodeproj -scheme Hopp -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Hopp.xcarchive" \
+            -derivedDataPath "$RUNNER_TEMP/dd" -clonedSourcePackagesDirPath "$GITHUB_WORKSPACE/.spm" \
+            "${auth[@]}" \
+            MARKETING_VERSION="${version%%-*}" \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            HOPP_SERVER="$HOPP_SERVER"
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>AD9N3JU7P5</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>testFlightInternalTestingOnly</key><true/>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Hopp.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            "${auth[@]}"
+          rm "$key"

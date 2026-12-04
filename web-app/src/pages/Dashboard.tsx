@@ -9,29 +9,17 @@ import { Label } from "@/components/ui/label";
 import { toast } from "react-hot-toast";
 import { BACKEND_URLS } from "@/constants";
 import { useEffect, useState, useCallback, useRef } from "react";
-import { BsApple, BsWindows } from "react-icons/bs";
-import { VscTerminalLinux } from "react-icons/vsc";
+import { BsApple, BsPhone } from "react-icons/bs";
 import { z } from "zod";
 import CreatableSelect from "react-select/creatable";
 import { AuthenticationDialog } from "@/components/AuthenticationDialog";
 import { appTargetFrom, openApp } from "@/lib/open-app";
 import { SubscriptionSuccessModal } from "@/components/SubscriptionSuccessModal";
 import { usePostHog } from "posthog-js/react";
-import { WindowsDownloadModal } from "@/components/WindowsDownloadModal";
 import PairingBuddy from "@/assets/PairingBuddy.webp";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
-import { HiOutlineQuestionMarkCircle } from "react-icons/hi2";
 
 // Create email validation schema using zod
 const emailSchema = z.string().email("Invalid email format");
-
-interface GitHubRelease {
-  tag_name: string;
-  assets: Array<{
-    name: string;
-    browser_download_url: string;
-  }>;
-}
 
 // Interface for email option type
 interface EmailOption {
@@ -39,25 +27,8 @@ interface EmailOption {
   label: string;
 }
 
-type DownloadSystem = "MACOS_INTEL" | "MACOS_APPLE_SILICON" | "WINDOWS" | "LINUX";
-
-/**
- * This can happen in cases that GitHub API returns an error
- */
-const ReleaseLinkNotFound = ({ toastId }: { toastId: string }) => (
-  <span className="flex flex-col gap-2 items-start">
-    <div className="">Download link not found for your selection. Please check the release page.</div>
-    <Button
-      variant="outline"
-      onClick={() => {
-        window.open("https://github.com/gethopp/hopp/releases", "_blank");
-        toast.dismiss(toastId);
-      }}
-    >
-      Open Releases
-    </Button>
-  </span>
-);
+// The Mac app of the latest release (see .github/workflows/release.yml).
+const MAC_DOWNLOAD_URL = "https://github.com/360-geo/hopp/releases/latest/download/Hopp.dmg";
 
 export function Dashboard() {
   const navigate = useNavigate();
@@ -70,114 +41,10 @@ export function Dashboard() {
     searchParams.get("subscription_success") === "true",
   );
 
-  const [latestRelease, setLatestRelease] = useState<GitHubRelease | null>(null);
   // Updated state for react-select
   const [emailOptions, setEmailOptions] = useState<EmailOption[]>([]);
   const [emailError, setEmailError] = useState<string | null>(null);
   const posthog = usePostHog();
-
-  // Function to handle file downloads
-  const downloadFile = async (system: DownloadSystem) => {
-    if (system === "LINUX") {
-      try {
-        await subscribeToLinuxWaitlist({});
-        toast.success("Successfully subscribed to Linux waiting list");
-      } catch (error) {
-        toast.error("Failed to subscribe to Linux waiting list. Please try again.");
-        console.error(error);
-      }
-      return;
-    }
-
-    if (!latestRelease) {
-      toast.error("Release information not yet loaded. Please wait a moment and try again.");
-      return;
-    }
-
-    let downloadUrl: string | undefined;
-    let platformName: string;
-
-    switch (system) {
-      case "MACOS_INTEL": {
-        const intelAsset = latestRelease.assets.find((asset) => asset.name.endsWith("_x64.dmg"));
-        downloadUrl = intelAsset?.browser_download_url;
-        platformName = "macos_intel";
-        break;
-      }
-      case "MACOS_APPLE_SILICON": {
-        const appleAsset = latestRelease.assets.find((asset) => asset.name.endsWith("_aarch64.dmg"));
-        downloadUrl = appleAsset?.browser_download_url;
-        platformName = "macos_apple_silicon";
-        break;
-      }
-      case "WINDOWS": {
-        const windowsAsset = latestRelease.assets.find((asset) => asset.name.endsWith(".msi.zip"));
-        downloadUrl = windowsAsset?.browser_download_url;
-        platformName = "windows";
-        break;
-      }
-    }
-
-    if (downloadUrl) {
-      posthog?.capture("app_download_attempted", {
-        platform: platformName,
-        download_type: "direct_download",
-      });
-
-      const link = document.createElement("a");
-      link.href = downloadUrl;
-      link.setAttribute("download", "");
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      toast.success("Download started!");
-    } else {
-      posthog?.capture("app_download_failed", {
-        platform: platformName,
-        error_reason: "download_url_not_found",
-      });
-
-      /**
-       * This can happen in cases that GitHub API returns an error
-       */
-      toast((t) => <ReleaseLinkNotFound toastId={t.id} />, {
-        duration: Infinity,
-      });
-    }
-  };
-
-  useEffect(() => {
-    const fetchLatestRelease = async () => {
-      try {
-        const response = await fetch("https://api.github.com/repos/gethopp/hopp/releases/latest");
-        if (!response.ok) throw new Error("Failed to fetch latest release");
-        const data = await response.json();
-        setLatestRelease(data);
-      } catch (error) {
-        console.error("Error fetching latest release:", error);
-        const fallbackRelease: GitHubRelease = {
-          tag_name: "latest",
-          assets: [
-            {
-              name: "hopp_x64.dmg",
-              browser_download_url: "https://github.com/gethopp/hopp/releases/latest/download/hopp_x64.app.tar.gz",
-            },
-            {
-              name: "hopp_aarch64.dmg",
-              browser_download_url: "https://github.com/gethopp/hopp/releases/latest/download/hopp_aarch64.app.tar.gz",
-            },
-            {
-              name: "hopp.msi.zip",
-              browser_download_url: "https://github.com/gethopp/hopp/releases/latest/download/hopp_x64_en-US.msi.zip",
-            },
-          ],
-        };
-        setLatestRelease(fallbackRelease);
-      }
-    };
-
-    fetchLatestRelease();
-  }, []);
 
   const { useQuery, useMutation } = useAPI();
   const authToken = useHoppStore((store) => store.authToken);
@@ -206,11 +73,6 @@ export function Dashboard() {
   }, [showAuthDialog, appAuthToken]);
 
   const { mutateAsync: inviteTeammates, isPending: isInviting } = useMutation("post", "/api/auth/send-team-invites");
-
-  const { mutateAsync: subscribeToLinuxWaitlist, isPending: isSubscribing } = useMutation(
-    "post",
-    "/api/auth/subscribe-linux-waitlist",
-  );
 
   const inviteUrl = inviteData?.invite_uuid ? `${BACKEND_URLS.BASE}/invitation/${inviteData.invite_uuid}` : "";
 
@@ -422,72 +284,26 @@ export function Dashboard() {
         <section aria-labelledby="download-app" className="w-full lg:w-[calc(50%-2rem)]">
           <div className="flex flex-col gap-4">
             <h2 className="h3-subsection">Download the app</h2>
-            <p className="small">Download options for different operating systems and architectures.</p>
+            <p className="small">Hopp runs on Macs with Apple silicon, and on the iPhone.</p>
 
             <div className="flex flex-row items-center justify-center gap-6">
               <BsApple className="size-4 text-slate-600" />
               <div className="flex flex-col">
                 <span className="font-normal">macOS</span>
-                <span className="muted">Intel & M series chips</span>
+                <span className="muted">Apple silicon, macOS 14 or later</span>
               </div>
-              <div className="flex flex-row gap-2 flex-wrap ml-auto">
-                <Button
-                  variant="outline"
-                  className="ml-auto"
-                  onClick={() => downloadFile("MACOS_INTEL")}
-                  disabled={!latestRelease}
-                >
-                  Intel Chip
-                </Button>
-                <Button
-                  variant="outline"
-                  className="ml-auto"
-                  onClick={() => downloadFile("MACOS_APPLE_SILICON")}
-                  disabled={!latestRelease}
-                >
-                  Apple Silicon
-                </Button>
-              </div>
-            </div>
-            <div className="flex flex-row items-center justify-center gap-6">
-              <BsWindows className="size-4 text-slate-600" />
-              <div className="flex flex-col">
-                <span className="font-normal">Windows (alpha)</span>
-                <span className="muted">Windows 7 or later</span>
-              </div>
-
-              <WindowsDownloadModal
-                onDownload={() => downloadFile("WINDOWS")}
-                disabled={!latestRelease}
-                triggerClassName="ml-auto"
-              />
-            </div>
-            <div className="flex flex-row items-center justify-center gap-6">
-              <VscTerminalLinux className="size-4 text-slate-600" />
-              <div className="flex flex-col">
-                <div className="flex flex-row gap-1 items-center">
-                  <span className="font-normal">Linux</span>
-                  <Tooltip>
-                    <TooltipTrigger>
-                      <HiOutlineQuestionMarkCircle className="text-slate-600 size-3" />
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <span className="white">
-                        Hit notify so we know that you wait for Linux so we will not spam you with updates 🙏
-                      </span>
-                    </TooltipContent>
-                  </Tooltip>
-                </div>
-                <span className="muted">Work in progress</span>
-              </div>
-              <Button
-                variant="outline"
-                className="ml-auto"
-                onClick={() => downloadFile("LINUX")}
-                disabled={isSubscribing}
-              >
-                {isSubscribing ? "Subscribing..." : "Notify me"}
+              <Button variant="outline" className="ml-auto" asChild>
+                <a href={MAC_DOWNLOAD_URL} download>
+                  Download
+                </a>
               </Button>
+            </div>
+            <div className="flex flex-row items-center justify-center gap-6">
+              <BsPhone className="size-4 text-slate-600" />
+              <div className="flex flex-col">
+                <span className="font-normal">iPhone</span>
+                <span className="muted">Through TestFlight: ask for an invite</span>
+              </div>
             </div>
           </div>
         </section>
