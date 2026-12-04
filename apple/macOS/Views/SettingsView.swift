@@ -3,19 +3,178 @@ import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Settings as System Settings has them: panes in a sidebar, each with a
+/// coloured tile, like the desktop app's.
 struct SettingsView: View {
+    @AppStorage("settingsPane") private var selection = SettingsPane.general
+
     var body: some View {
-        TabView {
-            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
-            AudioSettings().tabItem { Label("Audio", systemImage: "waveform") }
-            ScreenShareSettings().tabItem { Label("Screen Share", systemImage: "rectangle.inset.filled.on.rectangle") }
-            AppVeilSettings().tabItem { Label("App Veil", systemImage: "eye.slash") }
-            TranscriptionSettingsView().tabItem { Label("Transcription", systemImage: "text.quote") }
-            ShortcutSettings().tabItem { Label("Shortcuts", systemImage: "keyboard") }
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(SettingsPane.allCases) { pane in
+                    SidebarRow(pane: pane, selection: $selection)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 44)
+            .frame(width: 210)
+            .frame(maxHeight: .infinity)
+            .background(SidebarBackground().ignoresSafeArea())
+            Divider().ignoresSafeArea()
+            VStack(spacing: 0) {
+                PaneHeader(pane: selection)
+                pane
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 520)
-        .frame(minHeight: 380)
+        .frame(width: 730, height: 620)
     }
+
+    @ViewBuilder private var pane: some View {
+        switch selection {
+        case .general: GeneralSettings()
+        case .audio: AudioSettings()
+        case .screenShare: ScreenShareSettings()
+        case .appVeil: AppVeilSettings()
+        case .transcription: TranscriptionSettingsView()
+        case .shortcuts: ShortcutSettings()
+        }
+    }
+}
+
+enum SettingsPane: String, CaseIterable, Identifiable {
+    case general, audio, screenShare, appVeil, transcription, shortcuts
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .general: "General"
+        case .audio: "Audio"
+        case .screenShare: "Screen Share"
+        case .appVeil: "App Veil"
+        case .transcription: "Transcription"
+        case .shortcuts: "Shortcuts"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .general: "How Hopp behaves, updates and connects"
+        case .audio: "Your microphone and how you sound in calls"
+        case .screenShare: "What you share and how pairs interact with your screen"
+        case .appVeil: "Hide apps from your pairs while you share"
+        case .transcription: "Transcripts of your calls, made on this Mac"
+        case .shortcuts: "Shortcuts for muting, hanging up and more during a call"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .general: "gearshape.fill"
+        case .audio: "mic.fill"
+        case .screenShare: "rectangle.inset.filled.on.rectangle"
+        case .appVeil: "eye.slash.fill"
+        case .transcription: "doc.text.fill"
+        case .shortcuts: "command"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .general: Color(nsColor: .systemGray)
+        case .audio: .orange
+        case .screenShare: .purple
+        case .appVeil: .red
+        case .transcription: .blue
+        case .shortcuts: .cyan
+        }
+    }
+}
+
+/// A pane's symbol, white on its colour.
+private struct PaneTile: View {
+    let pane: SettingsPane
+    let size: CGFloat
+
+    var body: some View {
+        Image(systemName: pane.systemImage)
+            .font(.system(size: size * 0.5, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(pane.color.gradient, in: RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
+    }
+}
+
+private struct SidebarRow: View {
+    let pane: SettingsPane
+    /// Read here, not passed in as a Bool: SwiftUI didn't redraw the rows
+    /// when only that Bool changed.
+    @Binding var selection: SettingsPane
+    @Environment(\.controlActiveState) private var activeState
+
+    private var selected: Bool { selection == pane }
+
+    var body: some View {
+        Button { selection = pane } label: {
+            HStack(spacing: 8) {
+                PaneTile(pane: pane, size: 22)
+                Text(pane.title)
+                    .font(.system(size: 13))
+                    .foregroundStyle(selected && key ? Color.white : Color.primary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 30)
+            .background(highlight, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Blue while the window is in front, grey behind others, as macOS does.
+    private var key: Bool { activeState == .key }
+
+    private var highlight: Color {
+        guard selected else { return .clear }
+        return key ? .accentColor : Color.primary.opacity(0.12)
+    }
+}
+
+/// The pane's tile, large, with what it covers.
+private struct PaneHeader: View {
+    let pane: SettingsPane
+
+    var body: some View {
+        VStack(spacing: 4) {
+            PaneTile(pane: pane, size: 52)
+                .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
+                .padding(.bottom, 6)
+            Text(pane.title)
+                .font(.system(size: 18, weight: .semibold))
+            Text(pane.subtitle)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 34)
+        .padding(.horizontal, 24)
+    }
+}
+
+/// The translucent sidebar macOS's own settings have.
+private struct SidebarBackground: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        view.state = .followsWindowActiveState
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
 
 private struct GeneralSettings: View {

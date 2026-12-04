@@ -42,6 +42,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        #if DEBUG
+        if let folder = ProcessInfo.processInfo.environment["HOPP_SNAPSHOTS"] { snapshotSettings(into: folder) }
+        #endif
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
@@ -194,7 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func openSettings() {
-        showWindow("settings", title: "Hopp Settings") {
+        showWindow("settings", title: "Hopp Settings", sidebar: true) {
             SettingsView().environment(model)
         }
     }
@@ -207,8 +210,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// A window of Hopp's, sized to its content; the one that's open already
-    /// comes to the front. The Dock icon shows while it's open.
-    private func showWindow<Content: View>(_ name: String, title: String, content: () -> Content) {
+    /// comes to the front. The Dock icon shows while it's open. With a
+    /// sidebar, the content goes up under a see-through title bar.
+    private func showWindow<Content: View>(
+        _ name: String, title: String, sidebar: Bool = false, content: () -> Content
+    ) {
         wantDockIcon(true, for: name)
         NSApp.activate()
         if let window = windows[name] {
@@ -218,17 +224,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hosting = NSHostingView(rootView: content())
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: hosting.fittingSize),
-            styleMask: [.titled, .closable],
+            styleMask: sidebar ? [.titled, .closable, .fullSizeContentView] : [.titled, .closable],
             backing: .buffered,
             defer: false
         )
         window.contentView = hosting
         window.title = title
+        if sidebar {
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.isMovableByWindowBackground = true
+        }
         window.isReleasedWhenClosed = false
         windows[name] = window
         window.center()
         window.makeKeyAndOrderFront(nil)
     }
+
+    #if DEBUG
+    /// Development builds only: draws each Settings pane into a PNG in
+    /// `folder`, to look at a change without a screenshot.
+    private func snapshotSettings(into folder: String) {
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            openSettings()
+            for pane in SettingsPane.allCases {
+                UserDefaults.standard.set(pane.rawValue, forKey: "settingsPane")
+                try? await Task.sleep(for: .milliseconds(800))
+                guard let view = windows["settings"]?.contentView?.superview,
+                      let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+                else { continue }
+                view.cacheDisplay(in: view.bounds, to: image)
+                let file = URL(fileURLWithPath: folder).appendingPathComponent("\(pane.rawValue).png")
+                try? image.representation(using: .png, properties: [:])?.write(to: file)
+            }
+            windows["settings"]?.close()
+        }
+    }
+    #endif
 
     // MARK: The menu bar icon's dot
 
