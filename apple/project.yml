@@ -172,6 +172,8 @@ targets:
         # Sparkle's EdDSA public key, which generate_keys prints; the release
         # workflow signs updates with the private half.
         SPARKLE_PUBLIC_KEY: ""
+        # Apple silicon only, like the engine and hopp_core.
+        ARCHS: arm64
         ENABLE_HARDENED_RUNTIME: YES
         # Local builds are signed ad hoc; CI signs with 360Geo's certificate.
         CODE_SIGN_IDENTITY: "-"
