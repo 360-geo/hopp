@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
@@ -10,6 +11,7 @@ struct SettingsView: View {
             ScreenShareSettings().tabItem { Label("Screen Share", systemImage: "rectangle.inset.filled.on.rectangle") }
             AppVeilSettings().tabItem { Label("App Veil", systemImage: "eye.slash") }
             TranscriptionSettingsView().tabItem { Label("Transcription", systemImage: "text.quote") }
+            ShortcutSettings().tabItem { Label("Shortcuts", systemImage: "keyboard") }
         }
         .frame(width: 520)
         .frame(minHeight: 380)
@@ -338,5 +340,81 @@ final class ModelDownload: NSObject, URLSessionDownloadDelegate {
             progress = nil
             self.error = "Downloading failed: \(error.localizedDescription)"
         }
+    }
+}
+
+/// The call's shortcuts, which work in any app during a call.
+private struct ShortcutSettings: View {
+    @Environment(MacModel.self) private var model
+
+    var body: some View {
+        @Bindable var settings = model.settings
+        Form {
+            Section {
+                LabeledContent("Mute or unmute") { ShortcutRecorder(shortcut: $settings.shortcutMic, changed: changed) }
+                LabeledContent("Camera on or off") { ShortcutRecorder(shortcut: $settings.shortcutCamera, changed: changed) }
+                LabeledContent("Share your screen") {
+                    ShortcutRecorder(shortcut: $settings.shortcutScreenShare, changed: changed)
+                }
+                LabeledContent("Hang up") { ShortcutRecorder(shortcut: $settings.shortcutHangUp, changed: changed) }
+            } footer: {
+                Text("They work in any app, only during a call. Click one, then press the keys; Esc stops.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func changed() { model.shortcutsChanged() }
+}
+
+/// Click, then press the keys: they become the shortcut.
+private struct ShortcutRecorder: View {
+    @Binding var shortcut: String
+    let changed: () -> Void
+    @State private var recording = false
+    @State private var monitor: Any?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button {
+                recording ? stop() : start()
+            } label: {
+                Text(recording ? "Press keys…" : shortcut.isEmpty ? "None" : HotKeys.display(shortcut))
+                    .frame(minWidth: 90)
+            }
+            if !shortcut.isEmpty, !recording {
+                Button {
+                    shortcut = ""
+                    changed()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("No shortcut")
+            }
+        }
+        .onDisappear(perform: stop)
+    }
+
+    private func start() {
+        recording = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if Int(event.keyCode) == kVK_Escape {
+                stop()
+            } else if let text = HotKeys.describe(event) {
+                shortcut = text
+                changed()
+                stop()
+            }
+            return nil
+        }
+    }
+
+    private func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        recording = false
     }
 }

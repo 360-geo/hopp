@@ -130,15 +130,53 @@ private struct CallCard: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 toggle(model.micMuted ? "mic.slash.fill" : "mic.fill", on: !model.micMuted,
                        help: model.micMuted ? "Unmute" : "Mute") { model.toggleMute() }
-                toggle("rectangle.inset.filled.on.rectangle", on: model.sharingScreen,
-                       help: model.sharingScreen ? "Stop sharing" : "Share your screen") { model.toggleScreenShare() }
+                    .overlay(alignment: .bottom) {
+                        if !model.micMuted { LevelMeter(level: model.micLevel).padding(.bottom, 3) }
+                    }
+                deviceMenu(help: "Choose a microphone") {
+                    ForEach(model.microphones, id: \.name) { device in
+                        pick(device.name, chosen: device.name == model.settings.lastUsedMicrophone) {
+                            model.selectMicrophone(device.name)
+                        }
+                    }
+                }
                 toggle(model.cameraOn ? "video.fill" : "video.slash.fill", on: model.cameraOn,
                        help: model.cameraOn ? "Turn the camera off" : "Turn the camera on") { model.toggleCamera() }
+                deviceMenu(help: "Choose a camera") {
+                    ForEach(model.cameras, id: \.id) { camera in
+                        pick(camera.name, chosen: camera.name == (model.settings.lastUsedCamera
+                            ?? model.cameras.first(where: \.isDefault)?.name)) {
+                            model.selectCamera(camera.name)
+                        }
+                    }
+                }
+                toggle("rectangle.inset.filled.on.rectangle", on: model.sharingScreen,
+                       help: model.sharingScreen ? "Stop sharing" : "Share your screen") { model.toggleScreenShare() }
+                if model.sharingScreen {
+                    toggle(model.remoteControlOn ? "cursorarrow.rays" : "cursorarrow.slash", on: model.remoteControlOn,
+                           help: model.remoteControlOn ? "Stop your pair controlling this Mac"
+                               : "Let your pair control this Mac") { model.toggleRemoteControl() }
+                }
                 Spacer()
                 hangUpButton
+            }
+            if model.sharingScreen || model.othersSharing || model.roomID != nil {
+                HStack(spacing: 12) {
+                    if model.sharingScreen {
+                        Button("Share something else") { model.changeSharedContent() }
+                    }
+                    if model.othersSharing {
+                        Button("Show their screen") { model.openSharedScreen() }
+                    }
+                    if model.roomID != nil {
+                        Button("Copy room link") { model.copyRoomLink() }
+                    }
+                }
+                .buttonStyle(.link)
+                .font(.caption)
             }
             ForEach(model.inviting.sorted(), id: \.self) { id in
                 HStack(spacing: 6) {
@@ -185,6 +223,28 @@ private struct CallCard: View {
         model.teammate(id)?.name ?? "Teammate"
     }
 
+    private func deviceMenu(help: String, @ViewBuilder items: () -> some View) -> some View {
+        Menu {
+            items()
+        } label: {
+            Image(systemName: "chevron.down").font(.caption2)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(help)
+    }
+
+    private func pick(_ name: String, chosen: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if chosen {
+                Label(name, systemImage: "checkmark")
+            } else {
+                Text(name)
+            }
+        }
+    }
+
     private func toggle(_ image: String, on: Bool, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: image).frame(width: 22, height: 18)
@@ -213,6 +273,26 @@ private struct CallCard: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+/// How loud the microphone is: a thin bar that grows with the voice.
+private struct LevelMeter: View {
+    let level: Float
+
+    var body: some View {
+        Capsule()
+            .fill(.green)
+            .frame(width: 18 * Self.scale(level), height: 2)
+            .frame(width: 18, alignment: .leading)
+            .animation(.linear(duration: 0.2), value: level)
+    }
+
+    /// −50 dB (silence) to 0 dB (as loud as it gets), as 0 to 1.
+    private static func scale(_ rms: Float) -> CGFloat {
+        guard rms > 0 else { return 0 }
+        let decibels = 20 * log10(Double(rms))
+        return CGFloat(min(max((decibels + 50) / 50, 0), 1))
     }
 }
 

@@ -302,6 +302,11 @@ impl HoppEngine {
         self.inner.api.login_url()
     }
 
+    /// A room's page in the web app, to share with teammates.
+    pub fn room_link(&self, room_id: String) -> String {
+        self.inner.api.room_link(&room_id)
+    }
+
     /// Signs in with a token (and connects), or signs out with `None`.
     pub fn set_token(&self, token: Option<String>) {
         self.inner.set_token(token);

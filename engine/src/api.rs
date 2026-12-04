@@ -134,6 +134,16 @@ impl Api {
         url.into()
     }
 
+    /// A room's page in the web app, where teammates without the app join.
+    pub(crate) fn room_link(&self, room_id: &str) -> String {
+        let mut url = self.inner.base.clone();
+        url.path_segments_mut()
+            .expect("http(s) base")
+            .pop_if_empty()
+            .extend(["room", room_id]);
+        url.into()
+    }
+
     /// The signaling WebSocket, authenticated with `token`.
     pub(crate) fn websocket_url(&self, token: &str) -> Url {
         let mut url = self
@@ -396,6 +406,13 @@ mod tests {
         assert_eq!(
             api.room_url("6c1f").as_str(),
             "https://hopp.example.com/api/auth/room/6c1f"
+        );
+        assert_eq!(api.room_link("6c1f"), "https://hopp.example.com/room/6c1f");
+        assert_eq!(
+            Api::new("https://hopp.example.com/")
+                .unwrap()
+                .room_link("6c1f"),
+            "https://hopp.example.com/room/6c1f"
         );
         let tokens: CallTokens = serde_json::from_str(
             r#"{"audioToken":"a","videoToken":"v","cameraToken":"c","participant":"usr_1","room":{"id":"6c1f","name":"Watercooler","user_id":"usr_9"}}"#,

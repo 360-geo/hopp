@@ -60,6 +60,40 @@ final class HotKeys {
         return (UInt32(code), modifiers)
     }
 
+    /// A key press as a shortcut ("Cmd+Shift+A"), if it makes one: a key we
+    /// know, with Cmd, Ctrl or Option (an F-key may go alone).
+    static func describe(_ event: NSEvent) -> String? {
+        guard let key = keyCodes.first(where: { $0.value == Int(event.keyCode) })?.key else { return nil }
+        let flags = event.modifierFlags
+        var parts: [String] = []
+        if flags.contains(.control) { parts.append("Ctrl") }
+        if flags.contains(.option) { parts.append("Alt") }
+        if flags.contains(.shift) { parts.append("Shift") }
+        if flags.contains(.command) { parts.append("Cmd") }
+        let isFunctionKey = key.hasPrefix("f") && key.count > 1
+        guard isFunctionKey || flags.contains(.command) || flags.contains(.control) || flags.contains(.option)
+        else { return nil }
+        parts.append(key.count == 1 ? key.uppercased() : key.capitalized)
+        return parts.joined(separator: "+")
+    }
+
+    /// "Cmd+Shift+A" as the Mac writes it: ⇧⌘A.
+    static func display(_ text: String) -> String {
+        var symbols = ""
+        var key = ""
+        let parts = text.split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+        if parts.contains(where: { ["ctrl", "control"].contains($0) }) { symbols += "⌃" }
+        if parts.contains(where: { ["alt", "option"].contains($0) }) { symbols += "⌥" }
+        if parts.contains("shift") { symbols += "⇧" }
+        if parts.contains(where: { ["cmd", "command", "super", "meta", "commandorcontrol", "cmdorctrl"].contains($0) }) {
+            symbols += "⌘"
+        }
+        for part in parts where keyCodes[part] != nil {
+            key = part.count == 1 ? part.uppercased() : part.capitalized
+        }
+        return symbols + key
+    }
+
     private static let keyCodes: [String: Int] = [
         "a": kVK_ANSI_A, "b": kVK_ANSI_B, "c": kVK_ANSI_C, "d": kVK_ANSI_D, "e": kVK_ANSI_E, "f": kVK_ANSI_F,
         "g": kVK_ANSI_G, "h": kVK_ANSI_H, "i": kVK_ANSI_I, "j": kVK_ANSI_J, "k": kVK_ANSI_K, "l": kVK_ANSI_L,

@@ -65,6 +65,21 @@ final class MacModel {
     private(set) var cameraOn = false
     private(set) var sharingScreen = false
     private(set) var callStartedAt: Date?
+    /// The microphone's loudness, 0 to 1, as hopp_core measures it.
+    private(set) var micLevel: Float = 0
+    private(set) var microphones: [AudioDevice] = []
+    private(set) var cameras: [CameraDevice] = []
+    /// While sharing: whether the others may control this Mac.
+    private(set) var remoteControlOn = false
+
+    /// Someone else shares their screen, which we can view.
+    var othersSharing: Bool { others.contains(where: \.isScreensharing) }
+
+    /// The room we're in, if the call is in one.
+    var roomID: String? {
+        if case .inRoom(let id, _, _) = callState { return id }
+        return nil
+    }
 
     /// hopp_core isn't running, and why; calls can't work meanwhile.
     private(set) var coreProblem: String?
@@ -194,6 +209,7 @@ final class MacModel {
     func wake() {
         engine?.reconnectIfNeeded()
         if isSignedIn { Task { await refresh() } }
+        if inCall { Task { await loadDevices() } }
     }
 
     // MARK: Teammates
@@ -430,9 +446,78 @@ final class MacModel {
         if sharingScreen {
             core.send(.stopScreenshare)
         } else {
-            core.send(.controllerCursorEnabled(settings.remoteControl))
+            remoteControlOn = settings.remoteControl && Permission.accessibility.granted
+            core.send(.controllerCursorEnabled(remoteControlOn))
             core.send(.getAvailableContent)
         }
+    }
+
+    /// Picks another screen or window to share.
+    func changeSharedContent() {
+        core.send(.getAvailableContent)
+    }
+
+    /// Lets the others control this Mac while we share, or stops them.
+    func toggleRemoteControl() {
+        guard remoteControlOn || Permission.accessibility.granted else {
+            (NSApp.delegate as? AppDelegate)?.showPermissions()
+            return
+        }
+        remoteControlOn.toggle()
+        core.send(.controllerCursorEnabled(remoteControlOn))
+    }
+
+    /// Shows the screen a teammate shares, after its window was closed.
+    func openSharedScreen() {
+        core.send(.openScreenShareWindow)
+    }
+
+    func copyRoomLink() {
+        guard let roomID, let link = engine?.roomLink(roomId: roomID) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(link, forType: .string)
+        notice = "Room link copied: teammates without the app can join in their browser."
+    }
+
+    /// The microphones and cameras to pick from during a call.
+    func loadDevices() async {
+        guard core.isRunning else { return }
+        if case .audioDeviceList(let list)? = try? await core.request(.listAudioDevices) {
+            microphones = list
+        }
+        if case .cameraList(let list)? = try? await core.request(.listCameras) {
+            cameras = list
+        }
+    }
+
+    func selectMicrophone(_ name: String) {
+        Task {
+            do {
+                let answer = try await core.request(.startAudioCapture(deviceName: name))
+                if case .startAudioCaptureResult(.failure(let error)) = answer { throw error }
+            } catch {
+                notice = "Couldn't switch to \(name): \(error)"
+            }
+        }
+    }
+
+    func selectCamera(_ name: String) {
+        settings.lastUsedCamera = name
+        guard cameraOn else { return }
+        Task {
+            do {
+                let answer = try await core.request(.startCamera(deviceName: name))
+                if case .startCameraResult(.failure(let error)) = answer { throw error }
+            } catch {
+                notice = "Couldn't switch to \(name): \(error)"
+            }
+        }
+    }
+
+    /// The shortcuts changed in Settings: in a call they apply right away.
+    func shortcutsChanged() {
+        if case .idle = callState { return }
+        registerShortcuts()
     }
 
     func toggleCamera() {
@@ -538,6 +623,8 @@ final class MacModel {
             micMuted = false
             cameraOn = false
             sharingScreen = false
+            remoteControlOn = false
+            micLevel = 0
             callStartedAt = nil
             joinRequests = []
             inviting = []
@@ -564,9 +651,11 @@ final class MacModel {
             sounds.stop(.ringing)
             if callStartedAt == nil { callStartedAt = Date() }
             clearMissedCall(from: peer)
+            Task { await loadDevices() }
         case .inRoom:
             sounds.stop(.ringing)
             if callStartedAt == nil { callStartedAt = Date() }
+            Task { await loadDevices() }
         }
         watchAlone()
         let wasIncoming = if case .incoming = before { true } else { false }
@@ -722,6 +811,8 @@ final class MacModel {
             core.send(.drawingEnabled(permanent: settings.sharerDrawPersist))
         case .screenShareWindowShown(let shown):
             onDockIconWanted?(shown && settings.showDockIconWhileViewing)
+        case .microphoneAudioLevel(let level):
+            micLevel = level
         case .exitRequested:
             core.send(.callEnd)
             NSApp.terminate(nil)
