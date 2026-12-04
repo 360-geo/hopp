@@ -16,6 +16,11 @@ pub(crate) enum ServerMessage {
     CallRinging {
         callee_id: String,
     },
+    /// One of our apps (maybe this one) answered or declined the call from
+    /// `caller_id`: the others stop ringing.
+    IncomingCallHandled {
+        caller_id: String,
+    },
     /// The teammate we called isn't connected.
     CalleeOffline {
         callee_id: String,
@@ -69,6 +74,9 @@ pub(crate) fn parse(raw: &str) -> Option<ServerMessage> {
         },
         "call_ringing" => ServerMessage::CallRinging {
             callee_id: text(p, "callee_id")?,
+        },
+        "incoming_call_handled" => ServerMessage::IncomingCallHandled {
+            caller_id: text(p, "caller_id")?,
         },
         "callee_offline" => ServerMessage::CalleeOffline {
             callee_id: text(p, "callee_id")?,
@@ -174,6 +182,16 @@ mod tests {
             parse(r#"{"type":"call_ringing","payload":{"callee_id":"usr_2"}}"#),
             Some(ServerMessage::CallRinging {
                 callee_id: "usr_2".into()
+            })
+        );
+    }
+
+    #[test]
+    fn parses_incoming_call_handled() {
+        assert_eq!(
+            parse(r#"{"type":"incoming_call_handled","payload":{"caller_id":"usr_1"}}"#),
+            Some(ServerMessage::IncomingCallHandled {
+                caller_id: "usr_1".into()
             })
         );
     }

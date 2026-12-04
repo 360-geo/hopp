@@ -3,7 +3,7 @@ import toast from "react-hot-toast";
 import { HiMiniPhoneArrowDownLeft, HiMiniPhoneXMark } from "react-icons/hi2";
 import { Button } from "./button";
 import useStore, { ParticipantRole } from "@/store/store";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { socketService } from "@/services/socket";
 import { TWebSocketMessage } from "@/payloads";
 import { sounds } from "@/constants/sounds";
@@ -31,6 +31,9 @@ export const CallBanner = ({ callerId, toastId }: { callerId: string; toastId: s
   }
 
   const { setCallTokens, setIncomingCallCallerId, clearMissedCalls } = useStore();
+  // Set once this app answered, so the server's "handled" for it doesn't
+  // close the banner that waits for the tokens.
+  const answeredHere = useRef(false);
 
   const handleReject = useMemo(
     () =>
@@ -56,6 +59,7 @@ export const CallBanner = ({ callerId, toastId }: { callerId: string; toastId: s
     () =>
       throttle(
         () => {
+          answeredHere.current = true;
           sounds.incomingCall.stop();
           clearMissedCalls(callerId);
 
@@ -137,6 +141,19 @@ export const CallBanner = ({ callerId, toastId }: { callerId: string; toastId: s
       clearTimeout(timeoutId);
     };
   }, [callerId, toastId]);
+
+  // Answered or declined on another of our apps (the phone): stop ringing here.
+  useEffect(() => {
+    const handlerId = `call-banner-handled-${callerId}`;
+    socketService.on(handlerId, (data: TWebSocketMessage) => {
+      if (data.type !== "incoming_call_handled" || data.payload.caller_id !== callerId) return;
+      if (answeredHere.current) return;
+      sounds.incomingCall.stop();
+      toast.dismiss(toastId);
+      setIncomingCallCallerId(null);
+    });
+    return () => socketService.removeHandler(handlerId);
+  }, [callerId, toastId, setIncomingCallCallerId]);
 
   useEffect(() => {
     return () => {

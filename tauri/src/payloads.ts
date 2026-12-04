@@ -184,6 +184,7 @@ export const MessageType = z.enum([
   "incoming_call",
   "callee_offline",
   "call_ringing",
+  "incoming_call_handled",
   "call_reject",
   "call_accept",
   "call_tokens",
@@ -249,6 +250,14 @@ export const PRejectCallMessage = z.object({
   payload: z.object({
     caller_id: z.string(),
     reject_reason: z.enum(["in-call", "rejected", "trial-ended", "already-calling"]).optional(),
+  }),
+});
+
+// One of the callee's apps answered or declined the call: the others stop ringing.
+export const PIncomingCallHandledMessage = z.object({
+  type: z.literal("incoming_call_handled"),
+  payload: z.object({
+    caller_id: z.string(),
   }),
 });
 
@@ -367,6 +376,7 @@ export const PWebSocketMessage = z.discriminatedUnion("type", [
   PAcceptCallMessage,
   PCallTokensMessage,
   PRejectCallMessage,
+  PIncomingCallHandledMessage,
   PErrorMessage,
   PPingMessage,
   PPongMessage,

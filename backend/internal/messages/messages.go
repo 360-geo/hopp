@@ -23,6 +23,9 @@ const (
 	MessageTypeCallRinging MessageType = "call_ringing"
 	// Client -> Server: Reject call request (caller id)
 	MessageTypeCallReject MessageType = "call_reject"
+	// Server -> Client: One of the callee's apps answered or declined the call
+	// (with caller id), so its other apps stop ringing
+	MessageTypeIncomingCallHandled MessageType = "incoming_call_handled"
 	// Client -> Server: Accept call request (caller id)
 	MessageTypeCallAccept MessageType = "call_accept"
 	// Server -> Cleints: New call tokens
@@ -221,6 +224,28 @@ func NewCallRingingMessage(calleeID string) *CallRingingMessage {
 		Type: MessageTypeCallRinging,
 		Payload: CallRingingPayload{
 			CalleeID: calleeID,
+		},
+	}
+}
+
+// IncomingCallHandledPayload represents the payload for incoming call handled messages
+type IncomingCallHandledPayload struct {
+	CallerID string `json:"caller_id"`
+}
+
+// IncomingCallHandledMessage tells all of the callee's apps that one of them
+// answered or declined the call from CallerID: the others stop ringing.
+type IncomingCallHandledMessage struct {
+	Type    MessageType                `json:"type"`
+	Payload IncomingCallHandledPayload `json:"payload"`
+}
+
+// NewIncomingCallHandledMessage creates a new incoming call handled message
+func NewIncomingCallHandledMessage(callerID string) *IncomingCallHandledMessage {
+	return &IncomingCallHandledMessage{
+		Type: MessageTypeIncomingCallHandled,
+		Payload: IncomingCallHandledPayload{
+			CallerID: callerID,
 		},
 	}
 }

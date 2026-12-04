@@ -442,6 +442,18 @@ func rejectCall(ctx echo.Context, s *common.ServerState, rejecterID string, mess
 	}
 
 	s.Redis.Publish(context.Background(), redisutil.GetUserChannel(message.Payload.CallerID), payloadJSON)
+	publishIncomingCallHandled(ctx, s, rejecterID, message.Payload.CallerID)
+}
+
+// publishIncomingCallHandled tells all of the callee's apps (desktop, phone)
+// that one of them answered or declined the call: the others stop ringing.
+func publishIncomingCallHandled(ctx echo.Context, s *common.ServerState, calleeID, callerID string) {
+	msg, err := json.Marshal(messages.NewIncomingCallHandledMessage(callerID))
+	if err != nil {
+		ctx.Logger().Error(err)
+		return
+	}
+	s.Redis.Publish(context.Background(), redisutil.GetUserChannel(calleeID), msg)
 }
 
 func acceptCall(ctx echo.Context, s *common.ServerState, calleeID string, message messages.AcceptCallMessage) {
@@ -482,6 +494,7 @@ func acceptCall(ctx echo.Context, s *common.ServerState, calleeID string, messag
 		return
 	}
 	s.Redis.Publish(rdbCtx, redisutil.GetUserChannel(callerID), payloadJSON)
+	publishIncomingCallHandled(ctx, s, calleeID, callerID)
 
 	// Next steps after accepting call
 	// 1. Create a room with the two participants

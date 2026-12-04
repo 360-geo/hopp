@@ -616,6 +616,9 @@ impl Inner {
         match message {
             ServerMessage::IncomingCall { caller_id } => self.on_incoming_call(caller_id),
             ServerMessage::CallRinging { callee_id } => self.on_call_ringing(callee_id),
+            ServerMessage::IncomingCallHandled { caller_id } => {
+                self.on_incoming_call_handled(caller_id)
+            }
             ServerMessage::CalleeOffline { callee_id } => {
                 self.fail_outgoing(Some(&callee_id), CallFailure::Offline)
             }
@@ -671,6 +674,27 @@ impl Inner {
                 engine.ring_timed_out(generation)
             }));
             vec![event]
+        };
+        self.emit(events);
+    }
+
+    /// Another of our apps answered or declined: stop ringing here. The app
+    /// that did it isn't ringing any more, so it isn't affected.
+    fn on_incoming_call_handled(&self, caller_id: String) {
+        let events = {
+            let mut state = self.state.lock();
+            if state.call
+                != (CallState::Incoming {
+                    caller_id: caller_id.clone(),
+                })
+            {
+                return;
+            }
+            log::info!("engine: call from {caller_id} taken on another device");
+            if let Some(timer) = state.timer.take() {
+                timer.abort();
+            }
+            vec![state.transition(CallState::Idle), EngineEvent::CallEnded]
         };
         self.emit(events);
     }
@@ -947,6 +971,38 @@ mod tests {
                 failure: CallFailure::NotConnected
             }
         )
+    }
+
+    #[test]
+    fn ringing_stops_when_another_device_takes_the_call() {
+        let (tx, rx) = std_mpsc::channel();
+        let engine =
+            HoppEngine::new("127.0.0.1:9".into(), Arc::new(Recorder(Mutex::new(tx)))).unwrap();
+        let incoming = CallState::Incoming {
+            caller_id: "usr_1".into(),
+        };
+        engine.inner.on_server_message(ServerMessage::IncomingCall {
+            caller_id: "usr_1".into(),
+        });
+        assert_eq!(engine.call_state(), incoming);
+
+        // Someone else's call, handled elsewhere: still ringing.
+        engine
+            .inner
+            .on_server_message(ServerMessage::IncomingCallHandled {
+                caller_id: "usr_9".into(),
+            });
+        assert_eq!(engine.call_state(), incoming);
+
+        engine
+            .inner
+            .on_server_message(ServerMessage::IncomingCallHandled {
+                caller_id: "usr_1".into(),
+            });
+        assert_eq!(engine.call_state(), CallState::Idle);
+        wait_for(&rx, Duration::from_secs(1), |e| {
+            matches!(e, EngineEvent::CallEnded)
+        });
     }
 
     fn assert_call_refused(engine: &HoppEngine, rx: &std_mpsc::Receiver<EngineEvent>) {
