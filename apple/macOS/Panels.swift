@@ -28,8 +28,7 @@ final class MenuBarPanel: NSPanel {
         effect.wantsLayer = true
         effect.layer?.cornerRadius = 12
         effect.layer?.masksToBounds = true
-        let hosting = NSHostingView(rootView: rootView.frame(width: 360))
-        hosting.sizingOptions = [.preferredContentSize]
+        let hosting = FittingHostingView(rootView: AnyView(rootView.frame(width: 360)))
         hosting.translatesAutoresizingMaskIntoConstraints = false
         effect.addSubview(hosting)
         NSLayoutConstraint.activate([
@@ -39,7 +38,16 @@ final class MenuBarPanel: NSPanel {
             hosting.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
         ])
         contentView = effect
+        self.hosting = hosting
+        // The panel follows its content (a call starting, a list growing),
+        // with its top edge where it is.
+        hosting.onResize = { [weak self] in
+            guard let self, isVisible else { return }
+            fit(top: frame.maxY, midX: frame.midX)
+        }
     }
+
+    private var hosting: FittingHostingView?
 
     override var canBecomeKey: Bool { true }
 
@@ -51,15 +59,36 @@ final class MenuBarPanel: NSPanel {
 
     /// Opens centered under the menu bar icon.
     func show(below iconFrame: NSRect) {
-        layoutIfNeeded()
-        let size = contentView?.fittingSize ?? frame.size
-        var origin = NSPoint(x: iconFrame.midX - size.width / 2, y: iconFrame.minY - size.height - 6)
-        if let screen = NSScreen.screens.first(where: { $0.frame.contains(iconFrame.origin) }) ?? NSScreen.main {
-            let visible = screen.visibleFrame
+        fit(top: iconFrame.minY - 6, midX: iconFrame.midX)
+        makeKeyAndOrderFront(nil)
+    }
+
+    /// The content's size, at most the screen's, hanging from `top`.
+    private func fit(top: CGFloat, midX: CGFloat) {
+        guard let hosting else { return }
+        hosting.layoutSubtreeIfNeeded()
+        var size = hosting.fittingSize
+        size.width = max(size.width, 360)
+        let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: midX, y: top)) } ?? NSScreen.main
+        var origin = NSPoint(x: midX - size.width / 2, y: top - size.height)
+        if let visible = screen?.visibleFrame {
+            size.height = min(size.height, top - visible.minY - 8)
+            origin.y = top - size.height
             origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - size.width - 8)
         }
-        setFrame(NSRect(origin: origin, size: size), display: true)
-        makeKeyAndOrderFront(nil)
+        let new = NSRect(origin: origin, size: size)
+        if new != frame { setFrame(new, display: true) }
+    }
+}
+
+/// A hosting view that says when SwiftUI's content changes size, so the
+/// panel around it can follow.
+final class FittingHostingView: NSHostingView<AnyView> {
+    var onResize: (() -> Void)?
+
+    override func invalidateIntrinsicContentSize() {
+        super.invalidateIntrinsicContentSize()
+        DispatchQueue.main.async { [weak self] in self?.onResize?() }
     }
 }
 
@@ -89,7 +118,7 @@ final class IncomingCallPanel: NSPanel {
         effect.wantsLayer = true
         effect.layer?.cornerRadius = 14
         effect.layer?.masksToBounds = true
-        let hosting = NSHostingView(rootView: rootView.frame(width: 340))
+        let hosting = FittingHostingView(rootView: AnyView(rootView.frame(width: 340)))
         hosting.translatesAutoresizingMaskIntoConstraints = false
         effect.addSubview(hosting)
         NSLayoutConstraint.activate([
@@ -99,17 +128,25 @@ final class IncomingCallPanel: NSPanel {
             hosting.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
         ])
         contentView = effect
+        self.hosting = hosting
+        hosting.onResize = { [weak self] in
+            guard let self, isVisible else { return }
+            showInCorner()
+        }
     }
 
+    private var hosting: FittingHostingView?
+
     func showInCorner() {
-        guard let screen = NSScreen.main else { return }
-        layoutIfNeeded()
-        let size = contentView?.fittingSize ?? frame.size
+        guard let screen = NSScreen.main, let hosting else { return }
+        hosting.layoutSubtreeIfNeeded()
+        let size = hosting.fittingSize
         let visible = screen.visibleFrame
-        setFrame(
-            NSRect(x: visible.maxX - size.width - 12, y: visible.maxY - size.height - 12, width: size.width, height: size.height),
-            display: true
+        let new = NSRect(
+            x: visible.maxX - size.width - 12, y: visible.maxY - size.height - 12,
+            width: size.width, height: size.height
         )
+        if new != frame { setFrame(new, display: true) }
         orderFrontRegardless()
     }
 }

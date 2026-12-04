@@ -5,11 +5,11 @@ import SwiftUI
 struct HoppMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
+    // SwiftUI's own Settings window opens only from a menu, which a menu bar
+    // app hasn't got (and AppKit no longer opens it on request): Hopp shows
+    // Settings in a window of its own (AppDelegate.openSettings).
     var body: some Scene {
-        Settings {
-            SettingsView()
-                .environment(appDelegate.model)
-        }
+        Settings { EmptyView() }
     }
 }
 
@@ -18,13 +18,23 @@ struct HoppMacApp: App {
 /// while a window wants it (Settings, a teammate's shared screen).
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// The app's delegate. Not `NSApp.delegate`: SwiftUI puts an object of
+    /// its own there, which forwards to this one.
+    private(set) static weak var shared: AppDelegate?
+
     let model = MacModel()
+
+    override init() {
+        super.init()
+        Self.shared = self
+    }
     private var statusItem: NSStatusItem?
     private var panel: MenuBarPanel?
     private var incomingPanel: IncomingCallPanel?
     private var joinRequestsPanel: IncomingCallPanel?
     private var invitesPanel: IncomingCallPanel?
-    private var permissionsWindow: NSWindow?
+    /// Settings and Permissions, while open.
+    private var windows: [String: NSWindow] = [:]
     private let trayDotView = NSView()
     private var dockWanted: Set<String> = []
     /// The Mac is shutting down or logging out: quit without asking.
@@ -83,14 +93,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] note in
             guard let window = note.object as? NSWindow else { return }
             MainActor.assumeIsolated {
-                if window.identifier?.rawValue.contains("Settings") == true
-                    || window.title.contains("Settings") {
-                    self?.wantDockIcon(false, for: "settings")
-                }
-                if window === self?.permissionsWindow {
-                    self?.permissionsWindow = nil
-                    self?.wantDockIcon(false, for: "permissions")
-                }
+                guard let self, let name = self.windows.first(where: { $0.value === window })?.key else { return }
+                self.windows[name] = nil
+                self.wantDockIcon(false, for: name)
             }
         }
 
@@ -189,31 +194,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func openSettings() {
-        wantDockIcon(true, for: "settings")
-        NSApp.activate()
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        showWindow("settings", title: "Hopp Settings") {
+            SettingsView().environment(model)
+        }
     }
 
     /// The window that asks macOS for what Hopp needs.
     @objc func showPermissions() {
-        if let permissionsWindow {
-            NSApp.activate()
-            permissionsWindow.makeKeyAndOrderFront(nil)
+        showWindow("permissions", title: "Hopp Permissions") { [weak self] in
+            PermissionsView { self?.windows["permissions"]?.close() }
+        }
+    }
+
+    /// A window of Hopp's, sized to its content; the one that's open already
+    /// comes to the front. The Dock icon shows while it's open.
+    private func showWindow<Content: View>(_ name: String, title: String, content: () -> Content) {
+        wantDockIcon(true, for: name)
+        NSApp.activate()
+        if let window = windows[name] {
+            window.makeKeyAndOrderFront(nil)
             return
         }
+        let hosting = NSHostingView(rootView: content())
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 420),
+            contentRect: NSRect(origin: .zero, size: hosting.fittingSize),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
-        window.title = "Hopp Permissions"
+        window.contentView = hosting
+        window.title = title
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: PermissionsView { [weak window] in window?.close() })
+        windows[name] = window
         window.center()
-        permissionsWindow = window
-        wantDockIcon(true, for: "permissions")
-        NSApp.activate()
         window.makeKeyAndOrderFront(nil)
     }
 

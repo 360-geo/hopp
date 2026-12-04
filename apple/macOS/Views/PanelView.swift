@@ -71,9 +71,9 @@ private struct Header: View {
                     Text(profile.email)
                     Divider()
                 }
-                Button("Settings…") { (NSApp.delegate as? AppDelegate)?.openSettings() }
-                Button("Permissions…") { (NSApp.delegate as? AppDelegate)?.showPermissions() }
-                Button("Show Logs") { (NSApp.delegate as? AppDelegate)?.showLogs() }
+                Button("Settings…") { AppDelegate.shared?.openSettings() }
+                Button("Permissions…") { AppDelegate.shared?.showPermissions() }
+                Button("Show Logs") { AppDelegate.shared?.showLogs() }
                 if model.updater.canCheck {
                     Button("Check for Updates…") { model.updater.checkForUpdates() }
                 }

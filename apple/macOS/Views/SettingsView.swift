@@ -48,7 +48,7 @@ private struct GeneralSettings: View {
                 Toggle("Notify me when I'm alone in a call", isOn: $settings.notifyWhenAlone)
                 Toggle("Show the Dock icon while viewing a shared screen", isOn: $settings.showDockIconWhileViewing)
                 LabeledContent("Permissions") {
-                    Button("Check…") { (NSApp.delegate as? AppDelegate)?.showPermissions() }
+                    Button("Check…") { AppDelegate.shared?.showPermissions() }
                 }
             }
             Section {

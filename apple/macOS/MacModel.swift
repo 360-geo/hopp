@@ -471,7 +471,7 @@ final class MacModel {
     /// Lets the others control this Mac while we share, or stops them.
     func toggleRemoteControl() {
         guard remoteControlOn || Permission.accessibility.granted else {
-            (NSApp.delegate as? AppDelegate)?.showPermissions()
+            AppDelegate.shared?.showPermissions()
             return
         }
         remoteControlOn.toggle()

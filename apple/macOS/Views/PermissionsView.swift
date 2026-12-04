@@ -6,9 +6,11 @@ import CoreGraphics
 import SwiftUI
 
 /// What Hopp needs macOS to allow. hopp_core captures the screen and moves
-/// the mouse, but macOS asks about the app that started it: Hopp.
+/// the mouse, but macOS asks about the app that started it: Hopp. In the
+/// order Hopp asks: screen recording last, as macOS applies it only once
+/// Hopp restarts.
 enum Permission: CaseIterable, Identifiable {
-    case microphone, screenRecording, accessibility, camera
+    case microphone, camera, accessibility, screenRecording
 
     var id: Self { self }
 
@@ -24,7 +26,7 @@ enum Permission: CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .microphone: "So your teammates hear you."
-        case .screenRecording: "So you can share your screen. macOS lists it under Screen & System Audio Recording."
+        case .screenRecording: "So you can share your screen. macOS lists it under Screen & System Audio Recording, and applies it once Hopp restarts: allow it last."
         case .accessibility: "So your pair can control your computer while you share. macOS lists it under Accessibility."
         case .camera: "So your teammates see you when you turn the camera on. Without a camera, skip it."
         }
@@ -59,6 +61,7 @@ enum Permission: CaseIterable, Identifiable {
     /// System Settings.
     @MainActor
     func request() async {
+        await forgetEarlierHopp()
         switch self {
         case .microphone, .camera:
             let type: AVMediaType = self == .microphone ? .audio : .video
@@ -79,6 +82,34 @@ enum Permission: CaseIterable, Identifiable {
             _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
         }
     }
+
+    /// The desktop app was signed differently: what it was allowed shows as on
+    /// in System Settings, yet doesn't count for this Hopp, and switching it
+    /// on again does nothing. So before asking, once per launch, Hopp clears
+    /// its entry, and macOS asks afresh. Only for what isn't allowed, so it
+    /// loses nothing.
+    @MainActor
+    private func forgetEarlierHopp() async {
+        guard !granted, !Self.cleared.contains(self), let bundleID = Bundle.main.bundleIdentifier else { return }
+        Self.cleared.insert(self)
+        let service = switch self {
+        case .microphone: "Microphone"
+        case .camera: "Camera"
+        case .screenRecording: "ScreenCapture"
+        case .accessibility: "Accessibility"
+        }
+        await Task.detached {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            process.arguments = ["reset", service, bundleID]
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try? process.run()
+            process.waitUntilExit()
+        }.value
+    }
+
+    @MainActor private static var cleared: Set<Permission> = []
 
     func openSettings() {
         let anchor = switch self {
