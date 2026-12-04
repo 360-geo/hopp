@@ -1,8 +1,10 @@
 name: "Build Hopp Release"
 
-# 360Geo fork: Apple Silicon Macs only, signed with our own certificate (no Apple
-# notarization), updates served from this repo's releases. Publish the draft
-# release when it's done; the apps update from the latest published release.
+# 360Geo fork: Apple Silicon Macs only, updates served from this repo's
+# releases. Signed with 360GEO's Developer ID and notarized once the secrets
+# DEVELOPER_ID_CERTIFICATE(_PASSWORD) and APPLE_API_KEY_P8/_ID/APPLE_API_ISSUER
+# are there; until then with our own certificate, unnotarized. Publish the
+# draft release when it's done; the apps update from the latest published release.
 
 on:
   workflow_dispatch:
@@ -169,24 +171,60 @@ jobs:
               ;;
           esac
 
-      # Our self-signed certificate isn't trusted, so Tauri's own import (which
-      # only accepts trusted identities) can't use it; codesign can.
+      # 360GEO's Developer ID when the secrets have it, else our self-signed
+      # certificate, which Tauri's own import (trusted identities only) can't
+      # take: so the keychain is set up here, for codesign. Tauri signs with
+      # APPLE_SIGNING_IDENTITY, and notarizes when APPLE_API_KEY_PATH is set.
       - name: Import code signing certificate
         env:
+          DEVELOPER_ID_CERTIFICATE: ${{ secrets.DEVELOPER_ID_CERTIFICATE }}
+          DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
+          if [ -n "$DEVELOPER_ID_CERTIFICATE" ]; then
+            certificate="$DEVELOPER_ID_CERTIFICATE"
+            password="$DEVELOPER_ID_CERTIFICATE_PASSWORD"
+            identity="Developer ID Application: 360GEO B.V. (AD9N3JU7P5)"
+          else
+            certificate="$APPLE_CERTIFICATE"
+            password="$APPLE_CERTIFICATE_PASSWORD"
+            identity="360Geo Hopp Code Signing"
+          fi
           KEYCHAIN_PASSWORD=$(openssl rand -hex 16)
-          echo "$APPLE_CERTIFICATE" | base64 --decode > certificate.p12
+          echo "$certificate" | base64 --decode > certificate.p12
           security create-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
           security default-keychain -s build.keychain
           security list-keychains -d user -s build.keychain
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
           security set-keychain-settings -t 3600 -u build.keychain
-          security import certificate.p12 -k build.keychain -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" build.keychain
+          security import certificate.p12 -k build.keychain -P "$password" -T /usr/bin/codesign
           rm certificate.p12
+          if [ -n "$DEVELOPER_ID_CERTIFICATE" ]; then
+            # The intermediate that issued Developer ID certificates, for the chain.
+            curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o DeveloperIDG2CA.cer
+            security import DeveloperIDG2CA.cer -k build.keychain
+            rm DeveloperIDG2CA.cer
+          fi
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" build.keychain
           security find-identity -p codesigning build.keychain
+          echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
+          # Apple notarizes Developer ID builds only.
+          if [ -n "$DEVELOPER_ID_CERTIFICATE" ] && [ -n "$APPLE_API_KEY_P8" ]; then
+            key="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY_ID.p8"
+            printf '%s\n' "$APPLE_API_KEY_P8" > "$key"
+            {
+              echo "APPLE_API_KEY=$APPLE_API_KEY_ID"
+              echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"
+              echo "APPLE_API_KEY_PATH=$key"
+            } >> "$GITHUB_ENV"
+            echo "Signing with Developer ID, notarizing"
+          else
+            echo "Signing with $identity, not notarizing"
+          fi
 
       - name: Set app version from the release version
         shell: bash
@@ -223,9 +261,8 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Signs with the certificate imported above. Without APPLE_ID it
-          # skips notarization.
-          APPLE_SIGNING_IDENTITY: "360Geo Hopp Code Signing"
+          # APPLE_SIGNING_IDENTITY and the notarization key come from the
+          # certificate step, through GITHUB_ENV.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
           VITE_BOTTOM_ARROW: ${{ steps.vite_vars.outputs.vite_bottom_arrow }}
