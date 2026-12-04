@@ -12,8 +12,14 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
+    # App Store Connect takes digits only, so 1.4.0-beta.2 is version 1.4.0,
+    # build 2; a second upload of that beta is build 2.1. Each upload needs a
+    # higher build: pass it to xcodebuild (CURRENT_PROJECT_VERSION=…).
+    MARKETING_VERSION: "1.4.0"
     CURRENT_PROJECT_VERSION: "1"
+    # The backend the apps sign in to by default, set by whoever builds a
+    # release (CI, or HOPP_SERVER=… for xcodebuild); empty asks the user.
+    HOPP_SERVER: ""
 targets:
   Hopp:
     type: application
@@ -51,6 +57,9 @@ targets:
       path: iOS/Info.plist
       properties:
         CFBundleDisplayName: Hopp
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        HoppServer: $(HOPP_SERVER)
         NSMicrophoneUsageDescription: Hopp uses the microphone for calls with your teammates.
         # Keep the call going with the screen locked.
         UIBackgroundModes: [audio, voip]
@@ -119,6 +128,8 @@ targets:
       properties:
         CFBundleName: Hopp
         CFBundleDisplayName: Hopp
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleIconFile: icon
         LSApplicationCategoryType: public.app-category.developer-tools
         # A menu bar app: no Dock icon unless a window wants one.
@@ -141,7 +152,6 @@ targets:
         # (screen recording, accessibility, microphone) and the login item.
         PRODUCT_BUNDLE_IDENTIFIER: nl.360geo.hopp
         PRODUCT_NAME: Hopp
-        HOPP_SERVER: ""
         ENABLE_HARDENED_RUNTIME: YES
         # Local builds are signed ad hoc; CI signs with 360Geo's certificate.
         CODE_SIGN_IDENTITY: "-"

@@ -42,7 +42,9 @@ final class AppModel {
     private let callKit = CallKitBridge()
 
     init() {
-        server = UserDefaults.standard.string(forKey: "server") ?? ""
+        // The one typed in Settings, else the one this build was made for.
+        let typed = UserDefaults.standard.string(forKey: "server").flatMap { $0.isEmpty ? nil : $0 }
+        server = typed ?? Bundle.main.object(forInfoDictionaryKey: "HoppServer") as? String ?? ""
         callKit.model = self
         if let token = Keychain.token, !server.isEmpty {
             signIn(token: token)
