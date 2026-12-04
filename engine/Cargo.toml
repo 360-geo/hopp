@@ -10,11 +10,18 @@ description = "Hopp's shared engine for the native apps: backend API, signaling 
 # bindings), lib for Rust tests.
 crate-type = ["lib", "staticlib", "cdylib"]
 
+[features]
+# The engine joins calls itself (LiveKit and the device's audio), as on iOS
+# and Android. Without it the app joins them (`HoppEngine::with_external_media`).
+default = ["media"]
+media = ["dep:livekit"]
+
 [dependencies]
 # Keep in step with bindgen/Cargo.toml: the generator must read this version's metadata.
 uniffi = "=0.31.2"
-# Same fork and branch as core, so the libwebrtc builds match.
-livekit = { git = "https://github.com/gethopp/rust-sdks", branch = "hopp", features = ["native-tls"] }
+# Same fork and branch as core, so the libwebrtc builds match. Only with the
+# `media` feature: the macOS app leaves the call's media to hopp_core.
+livekit = { git = "https://github.com/gethopp/rust-sdks", branch = "hopp", features = ["native-tls"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 tokio-tungstenite = { version = "0.29", features = ["native-tls"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }

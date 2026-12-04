@@ -52,6 +52,8 @@ pub(crate) struct CallPresence {
 pub(crate) struct CallTokens {
     #[serde(rename = "audioToken")]
     pub(crate) audio_token: String,
+    #[serde(default, rename = "videoToken")]
+    pub(crate) video_token: String,
     /// The other side's user id.
     pub(crate) participant: String,
 }

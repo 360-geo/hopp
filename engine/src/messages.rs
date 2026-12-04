@@ -34,6 +34,8 @@ pub(crate) enum ServerMessage {
     /// The call's LiveKit tokens. `participant` is the other side's user id.
     CallTokens {
         audio_token: String,
+        /// For the screen share; only the macOS app (hopp_core) uses it.
+        video_token: String,
         participant: String,
     },
     /// The other side ended the call (or stopped ringing).
@@ -87,6 +89,7 @@ pub(crate) fn parse(raw: &str) -> Option<ServerMessage> {
         "call_accept" => ServerMessage::CallAccept,
         "call_tokens" => ServerMessage::CallTokens {
             audio_token: text(p, "audioToken")?,
+            video_token: text(p, "videoToken").unwrap_or_default(),
             participant: text(p, "participant")?,
         },
         "call_end" => ServerMessage::CallEnd {
@@ -157,6 +160,7 @@ mod tests {
             parse(raw),
             Some(ServerMessage::CallTokens {
                 audio_token: "a".into(),
+                video_token: "v".into(),
                 participant: "usr_2".into()
             })
         );

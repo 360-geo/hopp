@@ -10,8 +10,14 @@
 //! `call_request` → `call_accept` → `call_tokens` → LiveKit, and `call_end`
 //! to hang up. A device only joins a call it placed or accepted itself, so
 //! the user's other devices ignore the tokens.
+//!
+//! The macOS app runs a call's media in hopp_core, as the desktop app did, so
+//! its engine only signals (`HoppEngine::with_external_media`): it hands the
+//! app the tokens (`EngineEvent::JoinCall`), and the app reports how joining
+//! and the call went (`media_joined` and the like).
 
 mod api;
+#[cfg_attr(not(feature = "media"), path = "call_none.rs")]
 mod call;
 mod logging;
 mod messages;
@@ -128,6 +134,13 @@ pub enum EngineEvent {
     },
     /// The server refused the token: sign in again.
     SessionExpired,
+    /// With external media: join the call now, with these. Report back with
+    /// `media_joined` or `media_failed`. The call is `Connecting` meanwhile.
+    JoinCall {
+        livekit_url: String,
+        audio_token: String,
+        video_token: String,
+    },
     ServerError {
         message: String,
     },
@@ -176,6 +189,12 @@ pub struct HoppEngine {
     runtime: Option<Runtime>,
 }
 
+/// The call's tokens, as the server hands them out.
+struct Tokens {
+    audio: String,
+    video: String,
+}
+
 #[uniffi::export]
 impl HoppEngine {
     /// `server` is the backend's host (`hopp.example.com`) or a full https URL.
@@ -184,27 +203,18 @@ impl HoppEngine {
         server: String,
         listener: Arc<dyn EngineListener>,
     ) -> Result<Arc<Self>, EngineError> {
-        logging::init();
-        let api = Api::new(&server)?;
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .thread_name("hopp-engine")
-            .enable_all()
-            .build()
-            .map_err(|e| EngineError::Internal {
-                message: e.to_string(),
-            })?;
-        let inner = Arc::new(Inner {
-            runtime: runtime.handle().clone(),
-            api,
-            listener,
-            state: Mutex::new(State::default()),
-        });
-        log::info!("engine: started for {server}");
-        Ok(Arc::new(Self {
-            inner,
-            runtime: Some(runtime),
-        }))
+        Self::start(server, listener, !cfg!(feature = "media"))
+    }
+
+    /// An engine that signals only: the app joins calls itself, when the
+    /// engine asks (`EngineEvent::JoinCall`). For the macOS app, whose calls
+    /// run in hopp_core.
+    #[uniffi::constructor]
+    pub fn with_external_media(
+        server: String,
+        listener: Arc<dyn EngineListener>,
+    ) -> Result<Arc<Self>, EngineError> {
+        Self::start(server, listener, true)
     }
 
     /// The sign-in page. Open it in a web authentication session that
@@ -281,11 +291,17 @@ impl HoppEngine {
                 } else {
                     tokens.participant
                 };
-                Ok((tokens.audio_token, peer))
+                Ok((
+                    Tokens {
+                        audio: tokens.audio_token,
+                        video: tokens.video_token,
+                    },
+                    peer,
+                ))
             })
             .await;
-        let (audio_token, peer) = self.inner.check_session(result)?;
-        self.inner.take_over(audio_token, peer);
+        let (tokens, peer) = self.inner.check_session(result)?;
+        self.inner.take_over(tokens, peer);
         Ok(())
     }
 
@@ -321,6 +337,61 @@ impl HoppEngine {
     pub fn set_muted(&self, muted: bool) {
         self.inner.set_muted(muted);
     }
+
+    // ---- With external media: how the app's joining and call went ----
+
+    /// The app joined the call it was asked to (`JoinCall`); `muted` if the
+    /// microphone starts off.
+    pub fn media_joined(&self, muted: bool) {
+        self.inner.media_joined(muted);
+    }
+
+    /// Joining failed; the call ends, and the other side hears of it.
+    pub fn media_failed(&self, message: String) {
+        self.inner.media_failed(message);
+    }
+
+    /// The call ended in the app (its own hang-up button, a shortcut, a
+    /// crash): the other side hears of it.
+    pub fn media_ended(&self) {
+        self.inner.media_ended();
+    }
+
+    /// The call moved to another of our devices, which joined it.
+    pub fn media_moved_elsewhere(&self) {
+        self.inner.on_moved_elsewhere();
+    }
+}
+
+impl HoppEngine {
+    fn start(
+        server: String,
+        listener: Arc<dyn EngineListener>,
+        external_media: bool,
+    ) -> Result<Arc<Self>, EngineError> {
+        logging::init();
+        let api = Api::new(&server)?;
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("hopp-engine")
+            .enable_all()
+            .build()
+            .map_err(|e| EngineError::Internal {
+                message: e.to_string(),
+            })?;
+        let inner = Arc::new(Inner {
+            runtime: runtime.handle().clone(),
+            api,
+            listener,
+            external_media,
+            state: Mutex::new(State::default()),
+        });
+        log::info!("engine: started for {server}");
+        Ok(Arc::new(Self {
+            inner,
+            runtime: Some(runtime),
+        }))
+    }
 }
 
 impl Drop for HoppEngine {
@@ -345,6 +416,8 @@ pub(crate) struct Inner {
     runtime: Handle,
     api: Api,
     listener: Arc<dyn EngineListener>,
+    /// The app joins calls itself (`EngineEvent::JoinCall`).
+    external_media: bool,
     state: Mutex<State>,
 }
 
@@ -361,6 +434,8 @@ struct State {
     timer: Option<JoinHandle<()>>,
     /// We placed or accepted the call and its tokens haven't come yet.
     awaiting_tokens: bool,
+    /// With external media: the app is joining the call.
+    media_pending: bool,
 }
 
 impl Default for State {
@@ -374,6 +449,7 @@ impl Default for State {
             active: None,
             timer: None,
             awaiting_tokens: false,
+            media_pending: false,
         }
     }
 }
@@ -384,6 +460,7 @@ impl State {
         if (self.call == CallState::Idle) != (next == CallState::Idle) {
             self.generation += 1;
             self.awaiting_tokens = false;
+            self.media_pending = false;
             if let Some(timer) = self.timer.take() {
                 timer.abort();
             }
@@ -693,8 +770,15 @@ impl Inner {
             ServerMessage::CallAccept => {}
             ServerMessage::CallTokens {
                 audio_token,
+                video_token,
                 participant,
-            } => self.on_call_tokens(audio_token, participant),
+            } => self.on_call_tokens(
+                Tokens {
+                    audio: audio_token,
+                    video: video_token,
+                },
+                participant,
+            ),
             ServerMessage::CallEnd { participant_id } => {
                 let ours = self.state.lock().peer() == Some(participant_id.as_str());
                 if ours {
@@ -793,7 +877,7 @@ impl Inner {
         self.emit(events);
     }
 
-    fn on_call_tokens(self: &Arc<Self>, audio_token: String, participant: String) {
+    fn on_call_tokens(self: &Arc<Self>, tokens: Tokens, participant: String) {
         let (events, generation) = {
             let mut state = self.state.lock();
             // Only the device that placed or accepted the call joins it.
@@ -814,16 +898,25 @@ impl Inner {
                 peer_id: participant.clone(),
             });
             state.awaiting_tokens = false;
+            state.media_pending = self.external_media;
             (vec![event], state.generation)
         };
         self.emit(events);
 
         let engine = self.clone();
         self.runtime.spawn(async move {
+            if engine.external_media {
+                match engine.api.livekit_url().await {
+                    Ok(livekit_url) => engine.ask_to_join(generation, livekit_url, tokens),
+                    Err(e) => engine
+                        .media_failed_in(generation, format!("asking for the call server: {e}")),
+                }
+                return;
+            }
             let weak = Arc::downgrade(&engine);
             let joined = match engine.api.livekit_url().await {
                 Ok(url) => {
-                    ActiveCall::connect(&url, &audio_token, move |event| {
+                    ActiveCall::connect(&url, &tokens.audio, move |event| {
                         if let Some(engine) = weak.upgrade() {
                             engine.on_call_event(generation, event);
                         }
@@ -888,17 +981,91 @@ impl Inner {
                 self.emit([EngineEvent::ParticipantsChanged { names }])
             }
             CallEvent::Disconnected => self.end_call_locally(true),
-            CallEvent::MovedElsewhere => {
-                // Not a hang-up: the other side stays in the call with us.
-                self.end_call_locally(false);
-                self.emit([EngineEvent::CallMovedElsewhere]);
+            CallEvent::MovedElsewhere => self.on_moved_elsewhere(),
+        }
+    }
+
+    /// Not a hang-up: the other side stays in the call, with our other device.
+    fn on_moved_elsewhere(&self) {
+        if self.state.lock().call == CallState::Idle {
+            return;
+        }
+        self.end_call_locally(false);
+        self.emit([EngineEvent::CallMovedElsewhere]);
+    }
+
+    // ---- External media: the app joins ----
+
+    fn ask_to_join(&self, generation: u64, livekit_url: String, tokens: Tokens) {
+        {
+            let state = self.state.lock();
+            if state.generation != generation || !state.media_pending {
+                return;
             }
+        }
+        self.emit([EngineEvent::JoinCall {
+            livekit_url,
+            audio_token: tokens.audio,
+            video_token: tokens.video,
+        }]);
+    }
+
+    fn media_joined(&self, muted: bool) {
+        let events = {
+            let mut state = self.state.lock();
+            let CallState::Connecting { peer_id } = state.call.clone() else {
+                return;
+            };
+            if !state.media_pending {
+                return;
+            }
+            state.media_pending = false;
+            vec![state.transition(CallState::Active { peer_id, muted })]
+        };
+        self.emit(events);
+    }
+
+    fn media_failed(&self, message: String) {
+        let generation = self.state.lock().generation;
+        self.media_failed_in(generation, message);
+    }
+
+    fn media_failed_in(&self, generation: u64, message: String) {
+        log::error!("engine: joining the call failed: {message}");
+        let events = {
+            let mut state = self.state.lock();
+            if state.generation != generation || !state.media_pending {
+                return;
+            }
+            let Some(peer) = state.peer().map(str::to_owned) else {
+                return;
+            };
+            state.send(ClientMessage::CallEnd {
+                participant_id: peer,
+            });
+            vec![
+                state.transition(CallState::Idle),
+                EngineEvent::CallFailed {
+                    failure: CallFailure::Media { message },
+                },
+            ]
+        };
+        self.emit(events);
+    }
+
+    fn media_ended(&self) {
+        let in_call = matches!(
+            self.state.lock().call,
+            CallState::Connecting { .. } | CallState::Active { .. }
+        );
+        if in_call {
+            self.end_call_locally(true);
         }
     }
 
     /// Joins our own call, which runs on another of our devices; LiveKit then
     /// drops that one (the same identity), which sees `MovedElsewhere`.
-    fn take_over(self: &Arc<Self>, audio_token: String, peer_id: String) {
+    fn take_over(self: &Arc<Self>, tokens: Tokens, peer_id: String) {
         let event = {
             let mut state = self.state.lock();
             if state.call != CallState::Idle {
@@ -912,7 +1079,7 @@ impl Inner {
             event
         };
         self.emit([event]);
-        self.on_call_tokens(audio_token, peer_id);
+        self.on_call_tokens(tokens, peer_id);
     }
 
     // ---- Timers ----
@@ -1086,6 +1253,96 @@ mod tests {
         wait_for(&rx, Duration::from_secs(1), |e| {
             matches!(e, EngineEvent::CallEnded)
         });
+    }
+
+    #[test]
+    fn with_external_media_the_app_joins_and_reports_back() {
+        let (tx, rx) = std_mpsc::channel();
+        let engine = HoppEngine::with_external_media(
+            "127.0.0.1:9".into(),
+            Arc::new(Recorder(Mutex::new(tx))),
+        )
+        .unwrap();
+        let connecting = |engine: &HoppEngine| {
+            let mut state = engine.inner.state.lock();
+            state.transition(CallState::Connecting {
+                peer_id: "usr_2".into(),
+            });
+            state.media_pending = true;
+            state.generation
+        };
+
+        // Asked to join, then joined (muted): talking.
+        let generation = connecting(&engine);
+        let tokens = || Tokens {
+            audio: "a".into(),
+            video: "v".into(),
+        };
+        engine
+            .inner
+            .ask_to_join(generation, "wss://lk.example.com".into(), tokens());
+        let join = wait_for(&rx, Duration::from_secs(1), |e| {
+            matches!(e, EngineEvent::JoinCall { .. })
+        });
+        assert!(matches!(
+            join,
+            EngineEvent::JoinCall { ref audio_token, ref video_token, .. }
+                if audio_token == "a" && video_token == "v"
+        ));
+        engine.media_joined(true);
+        assert_eq!(
+            engine.call_state(),
+            CallState::Active {
+                peer_id: "usr_2".into(),
+                muted: true
+            }
+        );
+        // A late or second report changes nothing.
+        engine.media_joined(false);
+        engine.media_failed("late".into());
+        assert!(matches!(
+            engine.call_state(),
+            CallState::Active { muted: true, .. }
+        ));
+
+        // Hung up in hopp_core: the call ends.
+        engine.media_ended();
+        assert_eq!(engine.call_state(), CallState::Idle);
+        wait_for(&rx, Duration::from_secs(1), |e| {
+            matches!(e, EngineEvent::CallEnded)
+        });
+
+        // A call that ended while joining isn't asked to join any more.
+        let generation = connecting(&engine);
+        engine.hang_up();
+        engine
+            .inner
+            .ask_to_join(generation, "wss://lk".into(), tokens());
+        assert!(rx
+            .try_iter()
+            .all(|e| !matches!(e, EngineEvent::JoinCall { .. })));
+
+        // Joining fails: the call ends with the reason.
+        connecting(&engine);
+        engine.media_failed("no microphone".into());
+        wait_for(&rx, Duration::from_secs(1), |e| {
+            matches!(
+                e,
+                EngineEvent::CallFailed {
+                    failure: CallFailure::Media { .. }
+                }
+            )
+        });
+        assert_eq!(engine.call_state(), CallState::Idle);
+
+        // Taken over by another device: no hang-up, and the app hears of it.
+        connecting(&engine);
+        engine.media_joined(false);
+        engine.media_moved_elsewhere();
+        wait_for(&rx, Duration::from_secs(1), |e| {
+            matches!(e, EngineEvent::CallMovedElsewhere)
+        });
+        assert_eq!(engine.call_state(), CallState::Idle);
     }
 
     fn assert_call_refused(engine: &HoppEngine, rx: &std_mpsc::Receiver<EngineEvent>) {
