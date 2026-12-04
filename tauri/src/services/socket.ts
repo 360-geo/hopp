@@ -3,6 +3,20 @@ import { WebSocket } from "partysocket";
 import { tauriUtils } from "@/windows/window-utils";
 import { Constants } from "@/constants";
 
+const PING_INTERVAL_MS = 10_000;
+/**
+ * The server answers every ping, so this long without a word means the
+ * connection is dead even if the OS hasn't noticed (a server gone away, a
+ * network switch). One lost pong is tolerated.
+ */
+const SILENCE_LIMIT_MS = 25_000;
+
+/** Why the socket closed, for people. The browser hides the details of a failed connect (TLS, refused, 401). */
+function describeClose(event: CloseEvent): string {
+  if (event.code === 1006) return "can't reach the server";
+  return `the server closed the connection (${event.code}${event.reason ? `: ${event.reason}` : ""})`;
+}
+
 class SocketService {
   private socket: WebSocket | null = null;
   private pingTimeout: NodeJS.Timeout | null = null;
@@ -12,6 +26,8 @@ class SocketService {
   private suspended = false;
   /** Away from the computer; the server forgets it on disconnect, so it's sent on every connect. */
   private idle = false;
+  /** When the server last said anything, for noticing a dead connection. */
+  private lastHeardAt = 0;
 
   constructor() {
     useStore.subscribe((state) => {
@@ -62,31 +78,50 @@ class SocketService {
       this.socket = null;
       this.stopHeartbeat();
       useStore.getState().setSocketConnected(false);
+      // Closed on purpose (signed out, asleep): not a problem to show.
+      useStore.getState().setSocketProblem(null);
     }
   }
 
-  private setupEventListeners() {
-    if (!this.socket) return;
+  /** The connection is down: calls can't go through until it's back. Keeps the first reason until then. */
+  private lost(reason: string) {
+    const { setSocketConnected, setSocketProblem, socketProblem } = useStore.getState();
+    setSocketConnected(false);
+    if (!socketProblem) setSocketProblem(reason);
+  }
 
-    this.socket.addEventListener("open", () => {
+  private setupEventListeners() {
+    const socket = this.socket;
+    if (!socket) return;
+    // Events of a socket we already replaced or closed say nothing about now.
+    const current = () => socket === this.socket;
+
+    socket.addEventListener("open", () => {
+      if (!current()) return;
       console.log("Socket connected");
+      this.lastHeardAt = Date.now();
       useStore.getState().setSocketConnected(true);
+      useStore.getState().setSocketProblem(null);
       this.startHeartbeat();
       if (this.idle) this.sendIdleStatus();
     });
 
-    this.socket.addEventListener("close", (event: CloseEvent) => {
+    socket.addEventListener("close", (event: CloseEvent) => {
+      if (!current()) return;
       console.log("Socket disconnected:", event.code, event.reason);
-      useStore.getState().setSocketConnected(false);
       this.stopHeartbeat();
+      this.lost(describeClose(event));
     });
 
-    this.socket.addEventListener("error", (event: Event) => {
+    socket.addEventListener("error", (event: Event) => {
+      if (!current()) return;
       console.error("Socket connection error:", JSON.stringify(event));
       useStore.getState().setSocketConnected(false);
     });
 
-    this.socket.addEventListener("message", (event: MessageEvent) => {
+    socket.addEventListener("message", (event: MessageEvent) => {
+      if (!current()) return;
+      this.lastHeardAt = Date.now();
       try {
         const parsedData = JSON.parse(event.data);
         this.emit(parsedData);
@@ -100,18 +135,22 @@ class SocketService {
     // Clear any existing heartbeat
     this.stopHeartbeat();
 
-    // Set up heartbeat check
     this.pingTimeout = setInterval(() => {
-      if (this.socket?.readyState === WebSocket.OPEN) {
-        // Send a simple ping message
-        this.send({
-          type: "ping",
-          payload: {
-            message: "ping",
-          },
-        });
+      if (this.socket?.readyState !== WebSocket.OPEN) return;
+      if (Date.now() - this.lastHeardAt > SILENCE_LIMIT_MS) {
+        console.warn("Socket: no answer from the server, reconnecting");
+        this.stopHeartbeat();
+        this.lost(`no answer from the server for ${SILENCE_LIMIT_MS / 1000} s`);
+        this.socket.reconnect();
+        return;
       }
-    }, 15_000); // Send ping every 15 seconds
+      this.send({
+        type: "ping",
+        payload: {
+          message: "ping",
+        },
+      });
+    }, PING_INTERVAL_MS);
   }
 
   private stopHeartbeat() {
@@ -146,13 +185,18 @@ class SocketService {
     this.send({ type: "idle_status", payload: { idle: this.idle } });
   }
 
-  // Method to send messages
-  public send(data: any) {
-    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+  /**
+   * Sends `data` if connected; returns whether it went out. Nothing is kept
+   * for later: a call request that arrives minutes late would ring someone
+   * who isn't being called any more.
+   */
+  public send(data: any): boolean {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN || !useStore.getState().socketConnected) {
       console.warn("Socket not connected, cannot send message");
-      return;
+      return false;
     }
     this.socket.send(JSON.stringify(data));
+    return true;
   }
 
   private emit(data: any) {

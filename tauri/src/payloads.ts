@@ -287,6 +287,12 @@ export const PCalleeOfflineMessage = z.object({
   payload: z.object({ callee_id: z.string() }),
 });
 
+// The call request reached the callee's apps, which ring now: play the ringback.
+export const PCallRingingMessage = z.object({
+  type: z.literal("call_ringing"),
+  payload: z.object({ callee_id: z.string() }),
+});
+
 export const PTeammateOnlineMessage = z.object({
   type: z.literal("teammate_online"),
   payload: z.object({ teammate_id: z.string() }),
@@ -382,6 +388,7 @@ export const PWebSocketMessage = z.discriminatedUnion("type", [
   PPongMessage,
   PIdleStatusMessage,
   PCalleeOfflineMessage,
+  PCallRingingMessage,
   PTeammateOnlineMessage,
   PPresenceChangedMessage,
   PPresenceCheckMessage,

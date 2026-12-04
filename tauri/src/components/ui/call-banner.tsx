@@ -34,6 +34,7 @@ export const CallBanner = ({ callerId, toastId }: { callerId: string; toastId: s
   // Set once this app answered, so the server's "handled" for it doesn't
   // close the banner that waits for the tokens.
   const answeredHere = useRef(false);
+  const socketConnected = useStore((state) => state.socketConnected);
 
   const handleReject = useMemo(
     () =>
@@ -141,6 +142,15 @@ export const CallBanner = ({ callerId, toastId }: { callerId: string; toastId: s
       clearTimeout(timeoutId);
     };
   }, [callerId, toastId]);
+
+  // Without the server we can't answer (or hear that the caller gave up): a missed call.
+  useEffect(() => {
+    if (socketConnected || answeredHere.current) return;
+    sounds.incomingCall.stop();
+    toast.dismiss(toastId);
+    setIncomingCallCallerId(null);
+    recordMissedCall(callerId);
+  }, [socketConnected, callerId, toastId, setIncomingCallCallerId]);
 
   // Answered or declined on another of our apps (the phone): stop ringing here.
   useEffect(() => {

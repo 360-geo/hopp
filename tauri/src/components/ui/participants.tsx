@@ -42,6 +42,8 @@ export const Participants = ({ teammates }: ParticipantsProps) => {
   }, [teammates, searchQuery]);
 
   const callsPresence = useStore((state) => state.callsPresence);
+  const socketConnected = useStore((state) => state.socketConnected);
+  const socketProblem = useStore((state) => state.socketProblem);
   const missedCalls = useStore((state) => state.missedCalls);
   const clearMissedCalls = useStore((state) => state.clearMissedCalls);
   // One row per caller, most recent first: "2 missed calls, last at 14:32".
@@ -88,6 +90,19 @@ export const Participants = ({ teammates }: ParticipantsProps) => {
           className="pl-8 w-full focus-visible:ring-opacity-20 focus-visible:ring-2 focus-visible:ring-blue-300 dark:bg-zinc-900/40 dark:focus-visible:ring-blue-500/40"
         />
       </div>
+
+      {!socketConnected && socketProblem && (
+        <div
+          role="status"
+          className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+          style={{ width: "99%" }}
+        >
+          <div className="font-medium">No connection to the Hopp server</div>
+          <div>
+            {socketProblem[0]?.toUpperCase() + socketProblem.slice(1)}. Reconnecting… Calls can't go through until then.
+          </div>
+        </div>
+      )}
 
       {missedCallers.length > 0 && (
         <div>

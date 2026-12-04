@@ -74,6 +74,8 @@ type State = {
   updateInProgress: boolean;
   tab: Tab;
   socketConnected: boolean;
+  /** Why the server can't be reached, while it can't; null when connected or offline on purpose (asleep). */
+  socketProblem: string | null;
   user: components["schemas"]["PrivateUser"] | null;
   teammates: components["schemas"]["BaseUser"][] | null;
   // The targeted user id (callee)
@@ -98,6 +100,7 @@ type Actions = {
   setUpdateInProgress: (inProgress: boolean) => void;
   setTab: (tab: Tab) => void;
   setSocketConnected: (connected: boolean) => void;
+  setSocketProblem: (problem: string | null) => void;
   setUser: (user: components["schemas"]["PrivateUser"] | null) => void;
   setTeammates: (teammates: components["schemas"]["BaseUser"][] | null) => void;
   getStoredToken: () => Promise<string | null>;
@@ -124,6 +127,7 @@ const initialState: State = {
   updateInProgress: false,
   tab: "login",
   socketConnected: false,
+  socketProblem: null,
   user: null,
   teammates: null,
   calling: null,
@@ -226,6 +230,10 @@ const useStore = create<State & Actions>()(
     setSocketConnected: (connected) =>
       set((state) => {
         state.socketConnected = connected;
+      }),
+    setSocketProblem: (problem) =>
+      set((state) => {
+        state.socketProblem = problem;
       }),
     reset: () =>
       set((state) => {

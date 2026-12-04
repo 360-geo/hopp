@@ -73,6 +73,8 @@ export const ParticipantRow = (props: {
   const callsPresence = useStore((state) => state.callsPresence);
   const teammates = useStore((state) => state.teammates);
   const currentUser = useStore((state) => state.user);
+  // Without the server, presence is unknown and calls can't go through.
+  const socketConnected = useStore((state) => state.socketConnected);
 
   const userPresence = callsPresence?.[props.user.id];
 
@@ -89,6 +91,7 @@ export const ParticipantRow = (props: {
 
   // "In a call with Jan", "In Watercooler with you & Kees": who is talking to whom.
   const statusText = useMemo(() => {
+    if (!socketConnected) return "Unknown";
     if (!userPresence) {
       if (!props.user.is_active) return "Offline";
       return props.user.is_idle ? "Idle" : "Online";
@@ -96,7 +99,7 @@ export const ParticipantRow = (props: {
     const names = callPeers.map((peer) => (peer?.id === currentUser?.id ? "you" : (peer?.first_name ?? "")));
     const withWhom = names.length > 0 ? ` with ${nameList(names)}` : "";
     return userPresence.roomName ? `In ${userPresence.roomName}${withWhom}` : `In a call${withWhom}`;
-  }, [userPresence, callPeers, currentUser?.id, props.user.is_active, props.user.is_idle]);
+  }, [socketConnected, userPresence, callPeers, currentUser?.id, props.user.is_active, props.user.is_idle]);
 
   const { useMutation } = useAPI();
   const { mutateAsync: getRoomTokens } = useMutation("get", "/api/auth/room/{id}", undefined);
@@ -188,6 +191,10 @@ export const ParticipantRow = (props: {
 
   const callUser = useCallback(() => {
     if (hasIncomingCall) return;
+    if (!useStore.getState().socketConnected) {
+      toast.error("No connection to the Hopp server, so the call can't go through.");
+      return;
+    }
 
     posthog.capture("user_call_request", {
       user_id: props.user.id,
@@ -214,17 +221,22 @@ export const ParticipantRow = (props: {
     }
 
     callResolvedRef.current = false;
-    sounds.ringing.play();
     setCalling(props.user.id);
 
-    toast.success(`Calling ${props.user.first_name}...`);
-    // Send call request
-    socketService.send({
+    // The ringback starts once the server says their apps ring (call_ringing).
+    const sent = socketService.send({
       type: "call_request",
       payload: {
         callee_id: props.user.id,
       },
     } as TCallRequestMessage);
+    if (!sent) {
+      callResolvedRef.current = true;
+      setCalling(null);
+      toast.error("No connection to the Hopp server, so the call can't go through.");
+      return;
+    }
+    toast.success(`Calling ${props.user.first_name}...`);
   }, [props.user, hasIncomingCall]);
 
   const inviteUser = useCallback(() => {
@@ -257,9 +269,14 @@ export const ParticipantRow = (props: {
   useEffect(() => {
     // Add listener for call response
     socketService.on(callbackIdRef.current, async (data: TWebSocketMessage) => {
-      if (!isCalling) return;
+      // The store, not this render's isCalling: the server's first answer can
+      // come before React has rendered the call.
+      if (useStore.getState().calling !== props.user.id) return;
 
       switch (data.type) {
+        case "call_ringing":
+          if (data.payload.callee_id === props.user.id) sounds.ringing.play();
+          break;
         case "call_reject": {
           const { payload } = data as TRejectCallMessage;
           if (payload.reject_reason == "in-call") {
@@ -364,6 +381,16 @@ export const ParticipantRow = (props: {
     };
   }, [isCalling]);
 
+  // The connection dropped while calling: the answer can't reach us, so stop.
+  useEffect(() => {
+    if (socketConnected || !isCalling) return;
+    callResolvedRef.current = true;
+    sounds.ringing.stop();
+    sounds.unavailable.play();
+    setCalling(null);
+    toast.error("Lost the connection to the Hopp server, so the call didn't go through.");
+  }, [socketConnected, isCalling, setCalling]);
+
   // Listen for invite responses (invite_accept / invite_reject / callee_offline)
   const inviteCallbackIdRef = useRef<string>(`invite-response-${props.user.id}`);
 
@@ -442,7 +469,7 @@ export const ParticipantRow = (props: {
         firstName={props.user.first_name}
         lastName={props.user.last_name}
         status={
-          !props.user.is_active ? "offline"
+          !socketConnected || !props.user.is_active ? "offline"
           : props.user.is_idle ?
             "idle"
           : "online"
@@ -498,7 +525,12 @@ export const ParticipantRow = (props: {
                 inviteUser();
               }
             }}
-            disabled={hasIncomingCall || !props.user.is_active || (inviting !== null && !isInviting)}
+            disabled={
+              hasIncomingCall ||
+              !props.user.is_active ||
+              (inviting !== null && !isInviting) ||
+              (!socketConnected && !isInviting)
+            }
             className={clsx(
               "px-3.5 w-auto h-7 flex flex-row items-center gap-1.5",
               !isInviting && "text-slate-600 dark:text-zinc-200",
@@ -532,7 +564,7 @@ export const ParticipantRow = (props: {
                 callUser();
               }
             }}
-            disabled={inACall || hasIncomingCall}
+            disabled={inACall || hasIncomingCall || (!socketConnected && !isCalling)}
             className={clsx(
               "px-3.5 w-auto h-7 flex flex-row items-center gap-1.5",
               !isCalling && "text-slate-600 dark:text-zinc-200",
