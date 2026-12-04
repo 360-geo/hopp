@@ -12,8 +12,8 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
-    # Fill in once the Apple Developer account exists; the simulator doesn't need it.
-    DEVELOPMENT_TEAM: ""
+    # Signs builds for a real iPhone; the simulator doesn't need it.
+    DEVELOPMENT_TEAM: D9ZPA444X4
 targets:
   Hopp:
     type: application
