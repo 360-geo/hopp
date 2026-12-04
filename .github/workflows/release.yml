@@ -91,6 +91,11 @@ jobs:
       # and then with cargo's built-in git; the git CLI with retries holds up.
       CARGO_NET_GIT_FETCH_WITH_CLI: "true"
       CARGO_NET_RETRY: "10"
+      # Thin LTO optimises in parallel, where the crates' own fat LTO with one
+      # codegen unit spends some ten minutes per binary on a single core. The
+      # heavy lifting is libwebrtc's C++, which comes prebuilt either way.
+      CARGO_PROFILE_RELEASE_LTO: "thin"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -115,26 +120,42 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
-      # The core's and the app's compiled dependencies (WebRTC and LiveKit
-      # among them), from the last release built on this branch.
-      - name: Cache Cargo builds
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            core -> target
-            tauri/src-tauri -> target
-
-      - name: Install Task (go-task)
+      # hopp_core changes only with core/, which most releases leave alone,
+      # so the build of this very tree is reused when there is one.
+      - name: Key the core build
+        id: core_key
         shell: bash
         run: |
-          if [[ "$RUNNER_OS" == "macOS" ]]; then
-            brew install go-task/tap/go-task
-          elif [[ "$RUNNER_OS" == "Windows" ]]; then
-            choco install go-task
-          else
-            # Linux
-            sh -c "$(curl --location https://taskfile.dev/install.sh)" -- -d -b /usr/local/bin
-          fi
+          echo "key=hopp-core-${{ matrix.target }}-lto-$CARGO_PROFILE_RELEASE_LTO-rust-$(rustc -V | cut -d' ' -f2)-$(git rev-parse HEAD:core)" >> "$GITHUB_OUTPUT"
+
+      - name: Reuse the core build
+        id: core_cache
+        uses: actions/cache/restore@v4
+        with:
+          # Where core/build.rs has the linker put it, for Tauri's externalBin.
+          path: core/target/release/hopp_core-${{ matrix.target }}
+          key: ${{ steps.core_key.outputs.key }}
+
+      # The compiled dependencies (WebRTC and LiveKit among them), from the
+      # last release built on this branch: the core's only when it's built.
+      - name: Cache the core's Cargo build
+        if: steps.core_cache.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: core
+          workspaces: core -> target
+
+      - name: Cache the app's Cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: tauri
+          workspaces: tauri/src-tauri -> target
+
+      - name: Install Task
+        uses: arduino/setup-task@v2
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install dependencies (Ubuntu only)
         if: matrix.platform == 'ubuntu-22.04'
@@ -236,10 +257,20 @@ jobs:
           echo "App version: $version"
 
       - name: Run core:release task
+        if: steps.core_cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           cd core
           task release OS=${{ steps.task_vars.outputs.task_os }} ARCH=${{ steps.task_vars.outputs.task_arch }}
+
+      # Saved straight away, so a release that fails later (notarizing, say)
+      # doesn't build it again.
+      - name: Save the core build
+        if: steps.core_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: core/target/release/hopp_core-${{ matrix.target }}
+          key: ${{ steps.core_key.outputs.key }}
 
       - name: Set Vite environment variables
         shell: bash
