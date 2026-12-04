@@ -683,8 +683,8 @@
 				OTHER_LDFLAGS = (
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = nl.360geo.hopp;
-				PRODUCT_NAME = Hopp;
+				PRODUCT_BUNDLE_IDENTIFIER = nl.360geo.hopp.dev;
+				PRODUCT_NAME = "Hopp Dev";
 				SDKROOT = macosx;
 			};
 			name = Debug;
