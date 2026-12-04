@@ -28,10 +28,13 @@ import { useHoppStore } from "@/store/store";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertTriangle } from "lucide-react";
 
-// HACK: Import shared components from tauri app for cursor rendering
-// These files use relative imports so they work across projects
-import { Cursor } from "../../../tauri/src/components/ui/cursor";
-import { TPMouseMove } from "../../../tauri/src/payloads";
+import { Cursor } from "@/components/ui/cursor";
+
+/** A cursor position, as hopp_core sends it on the data channel. */
+type TPMouseMove = {
+  type: "MouseMove";
+  payload: { x: number; y: number; pointer: boolean };
+};
 
 const CURSORS_TOPIC = "participant_location";
 
@@ -394,7 +397,7 @@ function ParticipantsLayout({
   );
 }
 
-// Hand-picked colors for cursor badges (same as tauri app)
+// Hand-picked colors for cursor badges (the same as hopp_core's)
 const SVG_BADGE_COLORS = ["#0040FF", "#7CCF00", "#615FFF", "#009689", "#C800DE", "#00A6F4", "#FFB900", "#ED0040"];
 
 function ScreenShareView({ screenShareTrack, ownerName }: { screenShareTrack: TrackReference; ownerName: string }) {

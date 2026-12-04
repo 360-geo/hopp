@@ -16,7 +16,3 @@ jobs:
   hopp-core:
     needs: precommit
     uses: ./.github/workflows/hopp_core_reusable.yml
-
-  tauri-rust:
-    needs: precommit
-    uses: ./.github/workflows/tauri_rust_reusable.yml

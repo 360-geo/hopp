@@ -52,7 +52,7 @@ graph TD
     end
 
     %% External systems
-    F[Tauri Application]
+    F[Mac App]
     G[Operating System]
     I[LiveKit Server]
     J[Socket]
@@ -86,7 +86,7 @@ graph TD
     class G,I,K system
 ```
 
-The `Tauri` app starts the core process and communicates with it via a socket.
+The Mac app starts the core process and communicates with it via a socket.
 
 `HoppCore` manages two primary subsystems: the `Capturer` object responsible for screen capture and screenshot
 generation, and the `RoomService` which handles asynchronous `LiveKit` operations.
@@ -288,7 +288,7 @@ Here follows a sequence diagram of the capture engine:
 
 ```mermaid
 sequenceDiagram
-    participant TA as Tauri App
+    participant TA as Mac App
     participant SC as Socket Communication
     participant EL as Event Loop
     participant CA as Capturer

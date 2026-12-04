@@ -5,10 +5,14 @@ description: Supported platforms for local development
 
 ## Current status
 
+This fork ships native apps for macOS (Apple silicon) and the iPhone. The
+Windows and Linux notes below are about upstream's Tauri app, which this fork
+no longer has.
+
 Hopp is fully supported on the following platforms:
 
 - macOS
-- Windows
+- Windows (upstream)
 
 ## Linux support
 

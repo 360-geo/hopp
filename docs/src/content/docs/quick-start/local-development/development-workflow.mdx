@@ -3,9 +3,6 @@ title: Development Workflow
 description: Development workflow for Hopp
 ---
 
-import { Image } from 'astro:assets';
-import connect from "../../../../assets/hopp-connect-app.gif";
-
 ## Backend Setup
 
 Before the first run, you need to set up the web app dependencies, database, Redis Docker containers, and create certificates:
@@ -35,13 +32,17 @@ You can change the server's configuration in the `backend/env-files/.env.local` 
 task dev-server
 ```
 
-## Tauri App Development
+## Mac App Development
 
-Then you can start the Tauri desktop application:
+Build the engine and `hopp_core`, then the Mac app:
 
 ```bash
-task app:dev
+engine/scripts/build-apple.sh --debug
+(cd core && cargo build)
+cd apple && xcodegen generate && open Hopp.xcodeproj
 ```
+
+Run the `HoppMac` scheme. The build copies `hopp_core` into the app.
 
 You can get an authentication token with:
 
@@ -49,25 +50,9 @@ You can get an authentication token with:
 task backend:user-token EMAIL=michael@dundermifflin.com
 ```
 
-To connect then you need to paste the generated token inside the `Debug` screen inside the app.
+Sign in with "Use a token instead" on the app's sign-in screen, and paste the token there.
 
-
-<Image src={connect} class="rounded-md w-full mx-auto mt-6" alt="Connect app to account" />
-
-
-For debugging purposes, you can spawn a clone of the app:
-
-```bash
-task app:start-replica-app
-```
-
-And generated a token for `Dwight` user with command:
-
-```bash
-task backend:user-token EMAIL=dwight@dundermifflin.com
-```
-
-Then you can make Dwight call Michael.
+Generate a token for `Dwight` the same way, and sign in as Dwight on the iPhone app or a second Mac to make Dwight call Michael.
 
 ## Exposing Services to the Internet
 
@@ -99,18 +84,10 @@ This configuration will:
 
 Don't forget to update the server's configuration in `env-files/.env.local` when you expose the services to the internet.
 
-Then you have to set the `VITE_API_BASE_URL` environment variable before running the Tauri app.
+Then set the server in the app's Settings (General → Server).
 
 ## Logging
 
-For the tauri app you can enable logging by setting the `RUST_LOG` environment variable.
-The values are the same as the ones from [env-logger](https://docs.rs/env_logger/latest/env_logger/#enabling-logging)
-, which is what `hopp_core` is using.
-
-For example you could run the app with:
-
-```bash
-RUST_LOG=info task app:dev
-```
-
-The tauri backend when launches `hopp_core` forwards the log level to it.
+The Mac app passes `RUST_LOG` on to `hopp_core` (`info` when unset).
+The values are the same as the ones from [env-logger](https://docs.rs/env_logger/latest/env_logger/#enabling-logging).
+Set it in the `HoppMac` scheme's environment variables in Xcode.

@@ -2,13 +2,14 @@
 
 ## Project Overview
 
-Hopp is an open-source pair programming app with screen sharing, remote control, and multi-user rooms. Built with Tauri (desktop), Go (backend), and Rust (core engine).
+Hopp is an open-source pair programming app with screen sharing, remote control, and multi-user rooms. Native Apple apps (SwiftUI/AppKit) on a shared Rust engine, a Go backend, and a Rust process for screen sharing and remote control.
 
 ## Directory Structure
 
 - `backend/` — Go API server (Echo, PostgreSQL, Redis)
-- `core/` — Rust screen capture/remote control engine
-- `tauri/` — Tauri desktop app (React + TypeScript frontend)
+- `core/` — Rust screen capture/remote control process (`hopp_core`), which the Mac app runs
+- `engine/` — Rust engine shared by the Apple apps (UniFFI): backend API, signalling, calls
+- `apple/` — native apps: `macOS/` (menu bar app), `iOS/` (iPhone), `Shared/`; Xcode project generated from `project.yml` (XcodeGen)
 - `web-app/` — React web application
 - `docs/` — Astro documentation site
 
@@ -16,8 +17,9 @@ Hopp is an open-source pair programming app with screen sharing, remote control,
 
 - **Monorepo**: Yarn 4 workspaces, Node.js v20, Taskfile as primary entrypoint
 - **Backend**: Go 1.25, Echo, PostgreSQL, Redis, GORM, JWT auth, Stripe, Sentry, LiveKit server SDK
-- **Desktop**: Tauri 2 (Rust + React/TypeScript/Tailwind, Vite)
-- **Core**: Rust — screen capture, remote input, LiveKit streaming, camera window and screensharing window (winit + iced + wgpu, native OS windows, not Tauri webviews)
+- **Apple apps**: Swift, SwiftUI + AppKit (Mac), CallKit (iPhone); XcodeGen
+- **Engine**: Rust, UniFFI bindings for Swift; LiveKit on iPhone, signalling only on the Mac
+- **Core**: Rust — screen capture, remote input, LiveKit streaming, camera window and screensharing window (winit + iced + wgpu, native OS windows)
 - **Web App**: React + TypeScript, Vite, TanStack Query, Radix + Headless UI, Tailwind
 
 ## Commands
@@ -28,34 +30,34 @@ Do not run these as an agent — they require user interaction in a terminal/des
 
 **Backend:** `cd backend && task run` / `task test`
 **Core:** `cd core && cargo build` / `cargo test` / `cargo fmt`
-**Tauri:** `cd tauri && task dev` / `task build`
+**Engine:** `cd engine && cargo test`; `engine/scripts/build-apple.sh` builds the XCFramework and Swift bindings for `apple/`
+**Apple apps:** `cd apple && xcodegen generate`, then build the `HoppMac` or `Hopp` (iPhone) scheme with Xcode or `xcodebuild`
 **Web App:** `cd web-app && yarn dev` / `yarn build`
 
 ## IPC Architecture
 
 ```
-Tauri UI (React)  ←→  Tauri Backend (Rust)  ←→  Core Process (Rust)
-   (webview)            (tauri commands)          (hopp_core sidecar)
+Mac app (Swift)  ←→  Engine (Rust, UniFFI)  ←→  Backend (REST + websocket)
+      ↕
+Core process (Rust, hopp_core in Contents/MacOS)
 ```
 
-- **UI → Tauri**: `invoke()` calls typed via `CommandMap` in `tauri/src/core_payloads.ts`
-- **Tauri ↔ Core**: `socket_lib` — Unix socket (macOS/Linux) or TCP (Windows), length-prefixed JSON. All message variants in `core/socket_lib/src/lib.rs` (`enum Message`)
-- **Core → UI**: Core sends a `Message`, `forward_core_events()` in `tauri/src-tauri/src/main.rs` emits `app.emit("core_<event>", payload)`, frontend listens via `listen("core_<event>", cb)`
+- **App ↔ Engine**: UniFFI; generated Swift in `apple/HoppEngine/hopp_engine.swift`. Events come in through `EngineListener`.
+- **App ↔ Core**: `socket_lib` — Unix socket, length-prefixed JSON. All message variants in `core/socket_lib/src/lib.rs` (`enum Message`); the Swift mirror is `apple/macOS/Core/CoreMessage.swift`, the process `apple/macOS/Core/CoreProcess.swift`.
 
 ### Adding a new IPC message
 
 1. Add variant to `enum Message` in `core/socket_lib/src/lib.rs`
 2. If it's a response, add to `Message::is_response()`
 3. Handle in `core/src/lib.rs` (`handle_message` or `user_event`)
-4. If forwarded to UI: handle in `forward_core_events()` and `listen()` in frontend
-5. Mirror new structs in `tauri/src/core_payloads.ts`
+4. Mirror it in `apple/macOS/Core/CoreMessage.swift` and handle it in `MacModel`
 
 ## Code Style
 
 - **JS/TS:** Prettier (120 cols). Pre-commit runs automatically.
-- **Rust:** `cargo fmt` per crate (`core/`, `tauri/src-tauri/`).
+- **Rust:** `cargo fmt` per crate (`core/`, `engine/`).
 - **Go:** `gofmt` + `golangci-lint` (config: `.golangcli.yml`; linters: `govet`, `ineffassign`, `unused`, `staticcheck`).
-- **TS imports:** Use `@` alias → `src/` (configured in Vite for both `tauri/` and `web-app/`)
+- **TS imports:** Use `@` alias → `src/` (configured in Vite for `web-app/`)
 - **Frontend security:** Prefer normal React bindings; avoid `dangerouslySetInnerHTML`; use `new URL()` / `URLSearchParams` over string concatenation for URLs.
 
 ## Testing
@@ -67,7 +69,7 @@ Tauri UI (React)  ←→  Tauri Backend (Rust)  ←→  Core Process (Rust)
 ## Key Conventions
 
 - API contract: `backend/api-files/openapi.yaml` (OpenAPI); type-safe clients generated from it
-- IPC contract: `socket_lib::Message` enum + TypeScript mirror in `tauri/src/core_payloads.ts`
-- Cross-platform desktop: macOS/Windows/Linux — platform APIs and capture/overlay/input constraints matter
-- Local dev uses mkcert HTTPS certs (WebKit requirement); Tauri dev expects Vite on port `1420`
-- `hopp_core` binary bundled as external resource in the desktop bundle
+- IPC contract: `socket_lib::Message` enum + Swift mirror in `apple/macOS/Core/CoreMessage.swift`
+- Desktop is macOS on Apple silicon; core still carries Windows/Linux code from upstream
+- Local dev uses mkcert HTTPS certs
+- `hopp_core` is copied into the Mac app's `Contents/MacOS` and signed with it (`apple/macOS/embed-core.sh`)

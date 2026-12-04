@@ -32,7 +32,7 @@ targets:
         group: HoppEngine
         optional: true
       # The desktop app's ringing while we call; being called rings through CallKit.
-      - path: ../tauri/src-tauri/resources/sounds/ring1.mp3
+      - path: Sounds/ring1.mp3
         group: Sounds
         buildPhase: resources
     dependencies:
@@ -92,29 +92,23 @@ targets:
       - path: HoppEngine/hopp_engine.swift
         group: HoppEngine
         optional: true
-      - path: ../tauri/src-tauri/resources/sounds/ring1.mp3
+      - path: Sounds/ring1.mp3
         group: Sounds
         buildPhase: resources
-      - path: ../tauri/src-tauri/resources/sounds/incoming-call.mp3
+      - path: Sounds/incoming-call.mp3
         group: Sounds
         buildPhase: resources
-      - path: ../tauri/src-tauri/resources/sounds/bubble-pop.mp3
+      - path: Sounds/bubble-pop.mp3
         group: Sounds
         buildPhase: resources
-      - path: ../tauri/src-tauri/resources/sounds/rejected.mp3
+      - path: Sounds/rejected.mp3
         group: Sounds
         buildPhase: resources
-      - path: ../tauri/src-tauri/resources/sounds/participant-left.mp3
+      - path: Sounds/participant-left.mp3
         group: Sounds
         buildPhase: resources
-      - path: ../tauri/src-tauri/resources/sounds/call-ended.mp3
+      - path: Sounds/call-ended.mp3
         group: Sounds
-        buildPhase: resources
-      - path: ../tauri/src-tauri/resources/tray-icons/tray-dark-default.png
-        group: Resources
-        buildPhase: resources
-      - path: ../tauri/src-tauri/icons/icon.icns
-        group: Resources
         buildPhase: resources
     dependencies:
       # The signalling-only slice: no LiveKit, no WebRTC.

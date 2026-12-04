@@ -10,8 +10,8 @@ repos:
           for FILE in $STAGED_FILES; do
             if [[ $FILE == core/* ]]; then
               cd core && cargo fmt && cd - > /dev/null;
-            elif [[ $FILE == tauri/src-tauri/* ]]; then
-              cd tauri/src-tauri && cargo fmt && cd - > /dev/null;
+            elif [[ $FILE == engine/* ]]; then
+              cd engine && cargo fmt && cd - > /dev/null;
             fi;
           done
           '

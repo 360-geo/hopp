@@ -6,7 +6,7 @@
 //! along through its [`EngineListener`]. UniFFI generates the Swift (and
 //! Kotlin) bindings from the `#[uniffi::…]` annotations here.
 //!
-//! Calls follow the desktop app's protocol (`tauri/src/payloads.ts`):
+//! Calls follow the backend's protocol (`backend/internal/messages/messages.go`):
 //! `call_request` → `call_accept` → `call_tokens` → LiveKit, and `call_end`
 //! to hang up. A device only joins a call it placed or accepted itself, so
 //! the user's other devices ignore the tokens.

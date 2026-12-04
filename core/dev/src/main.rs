@@ -267,7 +267,6 @@ async fn run_scenario(
                 "--socket-path",
                 &socket_path,
             ])
-            .env("HOPP_CORE_BIN_DEFAULT", "1")
             .env("RUST_LOG", rust_log)
             .env("LIVEKIT_URL", &config.livekit.url)
             .env("LIVEKIT_API_KEY", &config.livekit.api_key)

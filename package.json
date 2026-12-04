@@ -8,9 +8,7 @@
   "author": "Hopp team <info@gethopp.app>",
   "license": "AGPL-3.0-only",
   "scripts": {
-    "generate-openapi-types": "yarn generate-openapi-types:web-app && yarn generate-openapi-types:tauri",
-    "generate-openapi-types:web-app": "npx openapi-typescript ./backend/api-files/openapi.yaml -o ./web-app/src/openapi.d.ts",
-    "generate-openapi-types:tauri": "npx openapi-typescript ./backend/api-files/openapi.yaml -o ./tauri/src/openapi.d.ts"
+    "generate-openapi-types": "npx openapi-typescript ./backend/api-files/openapi.yaml -o ./web-app/src/openapi.d.ts"
   },
   "devDependencies": {
     "openapi-typescript": "^7.4.4",
@@ -18,7 +16,6 @@
     "pretty-quick": "^4.0.0"
   },
   "workspaces": [
-    "tauri",
     "web-app",
     "docs"
   ],

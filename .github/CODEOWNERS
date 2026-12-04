@@ -7,8 +7,6 @@
 
 
 # Package specific owners
-tauri/src-tauri/ @iparaskev
 core/ @iparaskev
 web-app/ @konsalex
 backend/ @konsalex
-tauri/src/ @konsalex

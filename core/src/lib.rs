@@ -373,7 +373,7 @@ impl RemoteControl {
 ///
 /// The application follows an event-driven architecture where:
 /// - Screen capture runs in a separate thread
-/// - Socket communication handles messages the main tauri app
+/// - Socket communication handles messages from the Mac app
 /// - Event loop processes commands received from the socket and the livekit room and system events
 /// - Remote control components are created/destroyed based on session state
 ///
@@ -381,7 +381,7 @@ impl RemoteControl {
 ///
 /// * `remote_control` - Optional active remote control session (None when not sharing)
 /// * `screen_capturer` - Thread-safe screen capture system wrapped in Arc<Mutex>
-/// * `socket` - Local socket for communication with the main tauri app
+/// * `socket` - Local socket for communication with the Mac app
 /// * `room_service` - object for interacting with the livekit room and its async thread
 /// * `event_loop_proxy` - Proxy for sending events to the main event loop
 ///

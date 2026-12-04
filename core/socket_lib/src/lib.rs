@@ -277,10 +277,10 @@ pub enum Message {
     OpenStatsWindow,
     BringWindowsToFront,
     BringWindowsToFrontResult(bool),
-    // Core → Tauri query, Tauri → Core response
+    // Core → app query, app → Core response
     QueryPreferredCamera,
     PreferredCamera(Option<String>),
-    // Core → Tauri event forwarding
+    // Core → app event forwarding
     ParticipantsSnapshot(Vec<CoreParticipantState>),
     RoleChange(CoreRoleEvent),
     CallEnded, // When call ends from a participant's side in Camera or Screen sharing window.

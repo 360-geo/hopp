@@ -23,7 +23,7 @@ Additionally we split the issues into different categories, so you can find some
 
 A partial list of labels we use:
 
-- `App` - For issues related to the desktop app (Tauri)
+- `App` - For issues related to the Mac and iPhone apps (Swift)
 - `Backend` - For issues related to the backend (Go)
 - `Core` - For issues related to the core (Rust)
 - `Docs` - For issues related to the documentation

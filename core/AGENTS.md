@@ -37,7 +37,7 @@ This directory contains the Rust screen capture and remote control engine (`hopp
 ## Architecture Overview
 
 - Screen-sharing and remote-control engine: one user **shares** their screen, others **control** it remotely.
-- Launched as a child process by a Tauri app; communicates with it via IPC socket (`socket_lib`).
+- Launched as a child process by the Mac app (`apple/macOS/Core/CoreProcess.swift`); communicates with it via IPC socket (`socket_lib`).
 - Main event loop is driven by `winit`; rendering uses `wgpu`.
 - `RoomService` runs an async Tokio runtime managing a LiveKit/WebRTC room for media and data channels.
 - Two roles: **Sharer** (captures screen, forwards remote input) and **Controller** (renders remote frames, sends input).
@@ -45,7 +45,7 @@ This directory contains the Rust screen capture and remote control engine (`hopp
 
 ## Supporting Crates
 
-- `socket_lib` — IPC layer between the Tauri app and the core process (Unix sockets on macOS/Linux, TCP on Windows). Defines all message types exchanged between the two processes.
+- `socket_lib` — IPC layer between the Mac app and the core process (Unix sockets on macOS/Linux, TCP on Windows). Defines all message types exchanged between the two processes.
 - `sentry_utils` — Error reporting and telemetry via Sentry.
 
 ## Key Types

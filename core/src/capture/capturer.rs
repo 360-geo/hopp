@@ -275,7 +275,7 @@ impl Capturer {
                 stream.stop_capture();
 
                 // If something fails here we are killing the process in
-                // order to trigger the health check in the tauri app.
+                // order to trigger the health check in the app.
                 // The health check will instruct the user to restart.
                 // We should do this via a message in the future.
                 let failures_count = stream.get_failures_count();

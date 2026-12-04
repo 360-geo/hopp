@@ -7,6 +7,7 @@ Hopp monorepo has the following structure:
 
 - **`/core`** - Rust-based core functionality for screen capture and remote control
 - **`/backend`** - Go-based backend API and WebSocket server
-- **`/tauri`** - Tauri-based desktop application
+- **`/apple`** - Native Mac and iPhone apps (Swift)
+- **`/engine`** - Rust engine shared by the Apple apps
 - **`/web-app`** - Web-based interface
 - **`/docs`** - This documentation site

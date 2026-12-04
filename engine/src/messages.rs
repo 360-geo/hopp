@@ -1,7 +1,6 @@
 //! The signaling WebSocket's messages, as the backend defines them in
-//! `backend/internal/messages/messages.go` and the desktop app in
-//! `tauri/src/payloads.ts`. Only what the engine acts on is parsed; the rest
-//! comes through as `Other`.
+//! `backend/internal/messages/messages.go`. Only what the engine acts on is
+//! parsed; the rest comes through as `Other`.
 
 use serde::Deserialize;
 use serde_json::{json, Value};

@@ -10,6 +10,7 @@
 		00B4593E5F4C5BA65C63A839 /* call-ended.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = B4D539A1222D6B3EFF6336CC /* call-ended.mp3 */; };
 		00BA4D078EB5262FAAECCDD9 /* AudioToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F358C522677B87247F7A0589 /* AudioToolbox.framework */; };
 		01AB8F7CBE68764F3291FF44 /* incoming-call.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 6E7B3D4F48DC193CA608BCF4 /* incoming-call.mp3 */; };
+		0D4FE6B0CE958CC477DC943E /* icon.icns in Resources */ = {isa = PBXBuildFile; fileRef = 5328037C0B4F09E944298B3E /* icon.icns */; };
 		12D68096A5E3F248E66DEBA3 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EAB75AF85A5132DC69B7588 /* AppModel.swift */; };
 		16DD0B79D203E76911E7DAB0 /* HoppEngineFFI.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = CEAC3A4F44E9A74FABA62460 /* HoppEngineFFI.xcframework */; };
 		17557807CEFF6DA4ED845CF1 /* AudioSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F821595A61042BEBF7F8F9AD /* AudioSession.swift */; };
@@ -20,21 +21,21 @@
 		4823F27116F89D1529B9AB74 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB890290E1F23C60111EB0B4 /* Keychain.swift */; };
 		495C259958DE030085CE7DAC /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 99662217B131E35497FC9EC5 /* Assets.xcassets */; };
 		49E3A46325805686C319BF82 /* HoppMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 202D0141D9999895C23602A6 /* HoppMacApp.swift */; };
+		503426B6673140608CA48A8F /* tray-dark-default.png in Resources */ = {isa = PBXBuildFile; fileRef = 19AA8C54CF4C5AD857717362 /* tray-dark-default.png */; };
 		5465C9340346827CCA8A1443 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FC56F5D278647EA3156358C6 /* MetalKit.framework */; };
 		5E44AF0D33FDAE8A554C2614 /* VideoToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CAD7BDFB55BC42C6DDE1A80F /* VideoToolbox.framework */; };
 		63AF69F8DD7B96B5B3AE07FB /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 23470E40A5327952E1301F0B /* QuartzCore.framework */; };
 		6E2354B42B7C2601B2B3CC7A /* HotKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = E67FCC4925E273197C660A0F /* HotKeys.swift */; };
-		7C1771BADB84FB45D2F2266D /* tray-dark-default.png in Resources */ = {isa = PBXBuildFile; fileRef = D635CADB3108EC91D3FB8DAB /* tray-dark-default.png */; };
 		7C95BDA75332120316290AB0 /* PanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F945F8F703503AF39540F7 /* PanelView.swift */; };
 		7EB6D6E275F0E441A3987810 /* MacModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 498AF9A465094311ACCA654B /* MacModel.swift */; };
 		7FA6049161715527C1B762F8 /* MacSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB7910367C37D3007BA2F9E2 /* MacSettings.swift */; };
 		84BF53C04398A17A2E3906E5 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB890290E1F23C60111EB0B4 /* Keychain.swift */; };
 		84D7FC11067329D234836857 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 10540AF580E49E29BFC405BD /* SystemConfiguration.framework */; };
 		84DE5F225A772ED547FFFB61 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1BB821DF3B081341E28309EA /* Metal.framework */; };
+		852A4EDE9FB243D5F42DB68E /* tray-dark-notification.png in Resources */ = {isa = PBXBuildFile; fileRef = CB569821B71957083713CE22 /* tray-dark-notification.png */; };
 		869C79D010F7892E5CD449F9 /* rejected.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = E72F98DD361D7040A7C3A63F /* rejected.mp3 */; };
 		876E660D55C43660C975B0E4 /* CallKitBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBB5ADDEB9B0BB83DF39AC98 /* CallKitBridge.swift */; };
 		88339C8651F522503E75DD7D /* GLKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA590739421F6A3C45832BBC /* GLKit.framework */; };
-		8A5CE567D839E463EB0500C5 /* icon.icns in Resources */ = {isa = PBXBuildFile; fileRef = 359A8C0055DD8CD6B0353DDC /* icon.icns */; };
 		929FD68A765EED3B29D9DB51 /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6BD3AAC70FF4D4F91474F24 /* SignInView.swift */; };
 		9672C78D0E29582F0D75DD79 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F449BC330B4319A4118177AB /* Security.framework */; };
 		9DE23E39E07D45676BDFDD7A /* CoreAudio.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DCC3948E7B7B55304E62FDD1 /* CoreAudio.framework */; };
@@ -63,45 +64,46 @@
 /* Begin PBXFileReference section */
 		09FEB80E013C9DC20EF769B0 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		10540AF580E49E29BFC405BD /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
+		19AA8C54CF4C5AD857717362 /* tray-dark-default.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "tray-dark-default.png"; sourceTree = "<group>"; };
 		1B4501E48D4A334E2F406B03 /* Hopp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Hopp.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		1B877FA40E7A8D6D5DFA0F89 /* participant-left.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; name = "participant-left.mp3"; path = "../tauri/src-tauri/resources/sounds/participant-left.mp3"; sourceTree = "<group>"; };
+		1B877FA40E7A8D6D5DFA0F89 /* participant-left.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = "participant-left.mp3"; sourceTree = "<group>"; };
 		1BB821DF3B081341E28309EA /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
 		202D0141D9999895C23602A6 /* HoppMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoppMacApp.swift; sourceTree = "<group>"; };
 		20F0D105A965DC769F3DC9E0 /* CoreMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreMessage.swift; sourceTree = "<group>"; };
 		23470E40A5327952E1301F0B /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		326623C3CAF1E5F4C22374F8 /* EngineSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineSupport.swift; sourceTree = "<group>"; };
-		359A8C0055DD8CD6B0353DDC /* icon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; name = icon.icns; path = "../tauri/src-tauri/icons/icon.icns"; sourceTree = "<group>"; };
 		44684AF704ED27ABFA8BBCB3 /* OpenGLES.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = OpenGLES.framework; path = System/Library/Frameworks/OpenGLES.framework; sourceTree = SDKROOT; };
 		498AF9A465094311ACCA654B /* MacModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacModel.swift; sourceTree = "<group>"; };
 		4EAB75AF85A5132DC69B7588 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		4ECE9191CB2314FC7E485052 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		5328037C0B4F09E944298B3E /* icon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = icon.icns; sourceTree = "<group>"; };
 		6D670B4D3DDCF94C712F756A /* hopp_engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = hopp_engine.swift; sourceTree = "<group>"; };
-		6E7B3D4F48DC193CA608BCF4 /* incoming-call.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; name = "incoming-call.mp3"; path = "../tauri/src-tauri/resources/sounds/incoming-call.mp3"; sourceTree = "<group>"; };
+		6E7B3D4F48DC193CA608BCF4 /* incoming-call.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = "incoming-call.mp3"; sourceTree = "<group>"; };
 		70D1B63C271693B81B005712 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		825B5BD622C5F5FDC111AD2A /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
 		847F35EDAE28AC0D1D601346 /* CoreProcess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreProcess.swift; sourceTree = "<group>"; };
 		89F945F8F703503AF39540F7 /* PanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelView.swift; sourceTree = "<group>"; };
-		8D80F29345A13BC552720289 /* ring1.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; name = ring1.mp3; path = "../tauri/src-tauri/resources/sounds/ring1.mp3"; sourceTree = "<group>"; };
+		8D80F29345A13BC552720289 /* ring1.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = ring1.mp3; sourceTree = "<group>"; };
 		99662217B131E35497FC9EC5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A18269F67D587C1DF0C1580A /* TeammatesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TeammatesView.swift; sourceTree = "<group>"; };
 		A45BE8E5C394F2553203D0F4 /* Panels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels.swift; sourceTree = "<group>"; };
 		B008A1A7A52D436F21CA6D59 /* HoppApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoppApp.swift; sourceTree = "<group>"; };
-		B4D539A1222D6B3EFF6336CC /* call-ended.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; name = "call-ended.mp3"; path = "../tauri/src-tauri/resources/sounds/call-ended.mp3"; sourceTree = "<group>"; };
+		B4D539A1222D6B3EFF6336CC /* call-ended.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = "call-ended.mp3"; sourceTree = "<group>"; };
 		B9CFC9E9A0A10B9B58EAA4F9 /* HoppMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HoppMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB7910367C37D3007BA2F9E2 /* MacSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacSettings.swift; sourceTree = "<group>"; };
 		C8A96CD77E41F2231CF15DD9 /* Sounds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sounds.swift; sourceTree = "<group>"; };
 		CAD7BDFB55BC42C6DDE1A80F /* VideoToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = VideoToolbox.framework; path = System/Library/Frameworks/VideoToolbox.framework; sourceTree = SDKROOT; };
+		CB569821B71957083713CE22 /* tray-dark-notification.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "tray-dark-notification.png"; sourceTree = "<group>"; };
 		CCE8D636D34C2827CB0C87FA /* CallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallView.swift; sourceTree = "<group>"; };
 		CEAC3A4F44E9A74FABA62460 /* HoppEngineFFI.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = HoppEngineFFI.xcframework; path = HoppEngine/HoppEngineFFI.xcframework; sourceTree = "<group>"; };
-		D498B3DC00261588D17DB7AA /* bubble-pop.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; name = "bubble-pop.mp3"; path = "../tauri/src-tauri/resources/sounds/bubble-pop.mp3"; sourceTree = "<group>"; };
-		D635CADB3108EC91D3FB8DAB /* tray-dark-default.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "tray-dark-default.png"; path = "../tauri/src-tauri/resources/tray-icons/tray-dark-default.png"; sourceTree = "<group>"; };
+		D498B3DC00261588D17DB7AA /* bubble-pop.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = "bubble-pop.mp3"; sourceTree = "<group>"; };
 		DA590739421F6A3C45832BBC /* GLKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = GLKit.framework; path = System/Library/Frameworks/GLKit.framework; sourceTree = SDKROOT; };
 		DBB5ADDEB9B0BB83DF39AC98 /* CallKitBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallKitBridge.swift; sourceTree = "<group>"; };
 		DC37297BADF00D136256D205 /* CoreMedia.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreMedia.framework; path = System/Library/Frameworks/CoreMedia.framework; sourceTree = SDKROOT; };
 		DCC3948E7B7B55304E62FDD1 /* CoreAudio.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreAudio.framework; path = System/Library/Frameworks/CoreAudio.framework; sourceTree = SDKROOT; };
 		E4D9ADCE66DD8404DB85CDF5 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		E67FCC4925E273197C660A0F /* HotKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotKeys.swift; sourceTree = "<group>"; };
-		E72F98DD361D7040A7C3A63F /* rejected.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; name = rejected.mp3; path = "../tauri/src-tauri/resources/sounds/rejected.mp3"; sourceTree = "<group>"; };
+		E72F98DD361D7040A7C3A63F /* rejected.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = rejected.mp3; sourceTree = "<group>"; };
 		E7602FF197CEEAD9E919972F /* Network.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Network.framework; path = System/Library/Frameworks/Network.framework; sourceTree = SDKROOT; };
 		F358C522677B87247F7A0589 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
 		F449BC330B4319A4118177AB /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
@@ -177,6 +179,7 @@
 				A45BE8E5C394F2553203D0F4 /* Panels.swift */,
 				C8A96CD77E41F2231CF15DD9 /* Sounds.swift */,
 				5F62AC0E60A5974151E185C8 /* Core */,
+				C194067CDAB81DCE86123A23 /* Resources */,
 				72F355F96ADDB51BFAFC084B /* Views */,
 			);
 			path = macOS;
@@ -192,7 +195,7 @@
 				E72F98DD361D7040A7C3A63F /* rejected.mp3 */,
 				8D80F29345A13BC552720289 /* ring1.mp3 */,
 			);
-			name = Sounds;
+			path = Sounds;
 			sourceTree = "<group>";
 		};
 		52E8FDA1C97F3DD472CEBE4D /* Shared */ = {
@@ -260,7 +263,6 @@
 				8B94304AEEE09F9BAF70FCA9 /* HoppEngine */,
 				36B95377CACA1A8910ADA389 /* iOS */,
 				4E39DF6624DAD9371C7BB1E5 /* macOS */,
-				F366AFD0699234945B752935 /* Resources */,
 				52E8FDA1C97F3DD472CEBE4D /* Shared */,
 				4E9C89E60CF0BBC07A7048EF /* Sounds */,
 				5764878976D358F18BD11717 /* Frameworks */,
@@ -276,13 +278,14 @@
 			path = HoppEngine;
 			sourceTree = "<group>";
 		};
-		F366AFD0699234945B752935 /* Resources */ = {
+		C194067CDAB81DCE86123A23 /* Resources */ = {
 			isa = PBXGroup;
 			children = (
-				359A8C0055DD8CD6B0353DDC /* icon.icns */,
-				D635CADB3108EC91D3FB8DAB /* tray-dark-default.png */,
+				5328037C0B4F09E944298B3E /* icon.icns */,
+				19AA8C54CF4C5AD857717362 /* tray-dark-default.png */,
+				CB569821B71957083713CE22 /* tray-dark-notification.png */,
 			);
-			name = Resources;
+			path = Resources;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -380,12 +383,13 @@
 			files = (
 				E8F4E3D372C893BFB80E2F5C /* bubble-pop.mp3 in Resources */,
 				00B4593E5F4C5BA65C63A839 /* call-ended.mp3 in Resources */,
-				8A5CE567D839E463EB0500C5 /* icon.icns in Resources */,
+				0D4FE6B0CE958CC477DC943E /* icon.icns in Resources */,
 				01AB8F7CBE68764F3291FF44 /* incoming-call.mp3 in Resources */,
 				A9E7CB40867DFE7DB7F84318 /* participant-left.mp3 in Resources */,
 				869C79D010F7892E5CD449F9 /* rejected.mp3 in Resources */,
 				F9B585F72BDB5009EB9176EA /* ring1.mp3 in Resources */,
-				7C1771BADB84FB45D2F2266D /* tray-dark-default.png in Resources */,
+				503426B6673140608CA48A8F /* tray-dark-default.png in Resources */,
+				852A4EDE9FB243D5F42DB68E /* tray-dark-notification.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

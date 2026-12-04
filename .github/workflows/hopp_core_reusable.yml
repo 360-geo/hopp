@@ -93,9 +93,6 @@ jobs:
           - os: macos-26
             target: aarch64-apple-darwin
 
-    env:
-      HOPP_CORE_BIN_DEFAULT: "1"
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4

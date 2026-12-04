@@ -24,8 +24,6 @@ tasks:
     cmds:
       - |
         cargo run --bin hopp_core
-    env:
-      HOPP_CORE_BIN_DEFAULT: "1"
 
   build_dev:
     desc: Build the core process.

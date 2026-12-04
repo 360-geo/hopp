@@ -1,6 +1,6 @@
 import AVFoundation
 
-/// The desktop app's sounds, from `tauri/src-tauri/resources/sounds`.
+/// The desktop app's sounds, from `apple/Sounds`.
 @MainActor
 final class Sounds {
     enum Sound: String {

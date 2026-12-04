@@ -23,7 +23,7 @@ Open source screen sharing built for developers. Pair program with sub-100ms lat
   <img src="./docs/src/assets/view.png" alt="Hopp screen sharing quality" width="800" />
 </p>
 
-Hopp is an open source pair programming app and screen sharing tool built for developers. Whether you're looking for a Tuple alternative for remote pair programming, a self-hosted solution for your team, or an open source Pop / Drovio / Coscreen alternative — Hopp delivers sub-100ms latency with native desktop performance. Built on Tauri and Rust, with WebRTC infrastructure powered by [LiveKit](https://livekit.io).
+Hopp is an open source pair programming app and screen sharing tool built for developers. Whether you're looking for a Tuple alternative for remote pair programming, a self-hosted solution for your team, or an open source Pop / Drovio / Coscreen alternative — Hopp delivers sub-100ms latency with native desktop performance. Native Mac and iPhone apps on Rust, with WebRTC infrastructure powered by [LiveKit](https://livekit.io).
 
 ## Try Hopp
 
@@ -38,7 +38,7 @@ Hopp is an open source pair programming app and screen sharing tool built for de
 - ⚡ **Latency-tuned WebRTC** — [We optimised WebRTC](https://gethopp.app/blog/latency-exploration) for the best screen sharing experience
 - 👥 **Mob programming up to 10** — join a room and start pairing instantly
 - 🔗 **One-click pairing** — no more sharing links over chat
-- 🖥️ **Native desktop** — Tauri + Rust, low CPU overhead
+- 🖥️ **Native desktop** — Swift + Rust, low CPU overhead
 - 🪟 **Open source + self-hostable** — full source, run it on your own infra
 
 ## Self-host
@@ -71,14 +71,15 @@ Hopp is independent and funded by Cloud subscribers. The managed plan at [gethop
 
 | Path | What |
 | --- | --- |
-| `tauri/` | Desktop app shell (Tauri + React/TS) |
+| `apple/` | Native Mac and iPhone apps (Swift) |
+| `engine/` | Engine shared by the Apple apps (Rust, UniFFI) |
 | `core/` | Screen capture + WebRTC engine (Rust, `hopp_core`) |
 | `backend/` | API server (Go + Postgres + Redis) |
 | `web-app/` | Web dashboard (React/Vite) |
 | `livekit-local-server/` | Dev LiveKit config |
 | `selfhost/` | Docker Compose self-host stack |
 
-Built on Tauri (Rust) + React/TS desktop, Go backend, LiveKit WebRTC.
+Built on Swift + Rust apps, a Go backend and LiveKit WebRTC.
 
 ## 📚 Documentation
 
