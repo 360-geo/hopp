@@ -43,5 +43,10 @@ env_logger = "0.11"
 lto = true
 codegen-units = 1
 
+# Proc macros and build scripts stay unstripped: Xcode 27's strip leaves the
+# proc-macro dylibs with a mis-aligned LINKEDIT, which rustc can't load.
+[profile.release.build-override]
+strip = false
+
 [dev-dependencies]
 tokio = { version = "1", features = ["net", "io-util"] }

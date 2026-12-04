@@ -59,10 +59,10 @@ targets:
         ITSAppUsesNonExemptEncryption: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: nl.360geo.hopp.ios
+        PRODUCT_BUNDLE_IDENTIFIER: nl.360geo.hopp.mobile
         TARGETED_DEVICE_FAMILY: "1"
-        # Signs builds for a real iPhone; the simulator doesn't need it.
-        DEVELOPMENT_TEAM: D9ZPA444X4
+        # 360GEO B.V.'s Apple Developer team.
+        DEVELOPMENT_TEAM: AD9N3JU7P5
         # libwebrtc's Objective-C categories only load with -ObjC; it's C++ inside.
         OTHER_LDFLAGS: ["-ObjC", "-lc++"]
         DEAD_CODE_STRIPPING: YES

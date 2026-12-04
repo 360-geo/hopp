@@ -334,7 +334,7 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					406650AF37B582DC8993542B = {
-						DevelopmentTeam = D9ZPA444X4;
+						DevelopmentTeam = AD9N3JU7P5;
 					};
 					6653D28F68B76AC0D0C3E92B = {
 						ProvisioningStyle = Manual;
@@ -610,7 +610,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				DEAD_CODE_STRIPPING = YES;
-				DEVELOPMENT_TEAM = D9ZPA444X4;
+				DEVELOPMENT_TEAM = AD9N3JU7P5;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"\"HoppEngine\"",
@@ -625,7 +625,7 @@
 					"-ObjC",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = nl.360geo.hopp.ios;
+				PRODUCT_BUNDLE_IDENTIFIER = nl.360geo.hopp.mobile;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -637,7 +637,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				DEAD_CODE_STRIPPING = YES;
-				DEVELOPMENT_TEAM = D9ZPA444X4;
+				DEVELOPMENT_TEAM = AD9N3JU7P5;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"\"HoppEngine\"",
@@ -652,7 +652,7 @@
 					"-ObjC",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = nl.360geo.hopp.ios;
+				PRODUCT_BUNDLE_IDENTIFIER = nl.360geo.hopp.mobile;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
