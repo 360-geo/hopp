@@ -245,10 +245,35 @@ impl HoppEngine {
         self.inner.check_session(result)
     }
 
+    /// The team, each with the call they're in, if any.
     pub async fn teammates(&self) -> Result<Vec<Teammate>, EngineError> {
         let api = self.inner.api.clone();
-        let result = self.inner.run(async move { api.teammates().await }).await;
+        let result = self
+            .inner
+            .run(async move {
+                let (teammates, presence) = tokio::join!(api.teammates(), api.calls_presence());
+                let mut teammates = teammates?;
+                // Calls are extra: without them the list still stands.
+                let mut presence = presence.unwrap_or_else(|e| {
+                    log::warn!("engine: calls presence failed: {e}");
+                    Default::default()
+                });
+                for teammate in &mut teammates {
+                    if let Some(call) = presence.remove(&teammate.id) {
+                        teammate.call_peer_ids = call.peer_ids;
+                        teammate.call_room = call.room_name.filter(|name| !name.is_empty());
+                    }
+                }
+                Ok(teammates)
+            })
+            .await;
         self.inner.check_session(result)
+    }
+
+    /// Tells the team we're away from the computer (or back). Kept, and
+    /// told again whenever the connection comes back.
+    pub fn set_idle(&self, idle: bool) {
+        self.inner.set_idle(idle);
     }
 
     /// Our call on another device (the desktop app, say), which this one can
@@ -436,6 +461,8 @@ struct State {
     awaiting_tokens: bool,
     /// With external media: the app is joining the call.
     media_pending: bool,
+    /// Away from the computer, as the app said last.
+    idle: bool,
 }
 
 impl Default for State {
@@ -450,6 +477,7 @@ impl Default for State {
             timer: None,
             awaiting_tokens: false,
             media_pending: false,
+            idle: false,
         }
     }
 }
@@ -582,6 +610,9 @@ impl Inner {
             }
             let was_connected = state.connection == ConnectionState::Connected;
             state.connection = connection.clone();
+            if !was_connected && state.connection == ConnectionState::Connected && state.idle {
+                state.send(ClientMessage::IdleStatus { idle: true });
+            }
             let mut events = vec![EngineEvent::ConnectionChanged { state: connection }];
             if was_connected && state.connection != ConnectionState::Connected {
                 events.extend(Self::connection_lost(&mut state));
@@ -706,6 +737,15 @@ impl Inner {
         } else {
             self.end_call_locally(true);
         }
+    }
+
+    fn set_idle(&self, idle: bool) {
+        let mut state = self.state.lock();
+        if state.idle == idle {
+            return;
+        }
+        state.idle = idle;
+        state.send(ClientMessage::IdleStatus { idle });
     }
 
     fn set_muted(&self, muted: bool) {

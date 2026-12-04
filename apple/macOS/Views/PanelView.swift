@@ -220,7 +220,7 @@ private struct TeammateRow: View {
                 }
             VStack(alignment: .leading, spacing: 1) {
                 Text(teammate.name)
-                Text(status).font(.caption).foregroundStyle(.secondary)
+                Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
             Button {
@@ -245,12 +245,7 @@ private struct TeammateRow: View {
         return false
     }
 
-    /// Without a connection we don't know who's online.
-    private var status: String {
-        if !model.connected { return "Unknown" }
-        if !teammate.isActive { return "Offline" }
-        return teammate.isIdle ? "Away" : "Online"
-    }
+    private var status: String { model.status(of: teammate) }
 
     private var statusColor: Color {
         if !model.connected { return .clear }

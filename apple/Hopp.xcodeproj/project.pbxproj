@@ -22,6 +22,7 @@
 		5465C9340346827CCA8A1443 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FC56F5D278647EA3156358C6 /* MetalKit.framework */; };
 		5E44AF0D33FDAE8A554C2614 /* VideoToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CAD7BDFB55BC42C6DDE1A80F /* VideoToolbox.framework */; };
 		63AF69F8DD7B96B5B3AE07FB /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 23470E40A5327952E1301F0B /* QuartzCore.framework */; };
+		6E2354B42B7C2601B2B3CC7A /* HotKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = E67FCC4925E273197C660A0F /* HotKeys.swift */; };
 		7C1771BADB84FB45D2F2266D /* tray-dark-default.png in Resources */ = {isa = PBXBuildFile; fileRef = D635CADB3108EC91D3FB8DAB /* tray-dark-default.png */; };
 		7C95BDA75332120316290AB0 /* PanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F945F8F703503AF39540F7 /* PanelView.swift */; };
 		7EB6D6E275F0E441A3987810 /* MacModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 498AF9A465094311ACCA654B /* MacModel.swift */; };
@@ -97,6 +98,7 @@
 		DC37297BADF00D136256D205 /* CoreMedia.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreMedia.framework; path = System/Library/Frameworks/CoreMedia.framework; sourceTree = SDKROOT; };
 		DCC3948E7B7B55304E62FDD1 /* CoreAudio.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreAudio.framework; path = System/Library/Frameworks/CoreAudio.framework; sourceTree = SDKROOT; };
 		E4D9ADCE66DD8404DB85CDF5 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		E67FCC4925E273197C660A0F /* HotKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotKeys.swift; sourceTree = "<group>"; };
 		E72F98DD361D7040A7C3A63F /* rejected.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; name = rejected.mp3; path = "../tauri/src-tauri/resources/sounds/rejected.mp3"; sourceTree = "<group>"; };
 		E7602FF197CEEAD9E919972F /* Network.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Network.framework; path = System/Library/Frameworks/Network.framework; sourceTree = SDKROOT; };
 		F358C522677B87247F7A0589 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
@@ -165,6 +167,7 @@
 			children = (
 				FE05CC0A0666F85EEC57A0D4 /* Hopp.entitlements */,
 				202D0141D9999895C23602A6 /* HoppMacApp.swift */,
+				E67FCC4925E273197C660A0F /* HotKeys.swift */,
 				E4D9ADCE66DD8404DB85CDF5 /* Info.plist */,
 				498AF9A465094311ACCA654B /* MacModel.swift */,
 				BB7910367C37D3007BA2F9E2 /* MacSettings.swift */,
@@ -432,6 +435,7 @@
 				E359C1F91969FEE0AF30ED8D /* CoreProcess.swift in Sources */,
 				F6081B8A740DA4AF543BD0F5 /* EngineSupport.swift in Sources */,
 				49E3A46325805686C319BF82 /* HoppMacApp.swift in Sources */,
+				6E2354B42B7C2601B2B3CC7A /* HotKeys.swift in Sources */,
 				84BF53C04398A17A2E3906E5 /* Keychain.swift in Sources */,
 				7EB6D6E275F0E441A3987810 /* MacModel.swift in Sources */,
 				7FA6049161715527C1B762F8 /* MacSettings.swift in Sources */,

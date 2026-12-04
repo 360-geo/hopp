@@ -36,6 +36,12 @@ pub struct Teammate {
     /// Connected, but away from the keyboard for a while.
     #[serde(default)]
     pub is_idle: bool,
+    /// In a call: the others in it, by user id (us among them, if it's ours).
+    #[serde(skip)]
+    pub call_peer_ids: Vec<String>,
+    /// In a call in one of the team's rooms: its name.
+    #[serde(skip)]
+    pub call_room: Option<String>,
 }
 
 /// Someone's call, as the server sees it: who else is in it.

@@ -125,6 +125,10 @@ pub(crate) enum ClientMessage {
         room: String,
         in_call: bool,
     },
+    /// Away from the computer, or back.
+    IdleStatus {
+        idle: bool,
+    },
     Ping,
 }
 
@@ -143,6 +147,7 @@ impl ClientMessage {
             Self::PresenceAck { room, in_call } => {
                 ("presence_ack", json!({ "room": room, "in_call": in_call }))
             }
+            Self::IdleStatus { idle } => ("idle_status", json!({ "idle": idle })),
             Self::Ping => ("ping", json!({ "message": "ping" })),
         };
         json!({ "type": kind, "payload": payload }).to_string()
@@ -219,6 +224,12 @@ mod tests {
         assert_eq!(
             value,
             json!({"type": "call_end", "payload": {"participant_id": "usr_2"}})
+        );
+        let idle: Value =
+            serde_json::from_str(&ClientMessage::IdleStatus { idle: true }.to_json()).unwrap();
+        assert_eq!(
+            idle,
+            json!({"type": "idle_status", "payload": {"idle": true}})
         );
     }
 }

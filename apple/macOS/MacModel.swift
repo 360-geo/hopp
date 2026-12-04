@@ -49,6 +49,8 @@ final class MacModel {
     private var lastCoreRestart: Date?
     private var callActivity: NSObjectProtocol?
     private var refreshTimer: Timer?
+    private var idleTimer: Timer?
+    private let hotKeys = HotKeys()
 
     /// Shows or hides the incoming-call panel.
     var onIncomingCall: ((_ caller: Teammate?, _ callerID: String?) -> Void)?
@@ -67,6 +69,14 @@ final class MacModel {
             MainActor.assumeIsolated {
                 guard let self, self.isSignedIn else { return }
                 Task { await self.refresh() }
+            }
+        }
+        // Away after five minutes without keyboard or mouse; the team sees it.
+        idleTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let inCall = if case .idle = self.callState { false } else { true }
+                self.engine?.setIdle(idle: !inCall && IdleClock.secondsSinceInput > IdleClock.limit)
             }
         }
     }
@@ -157,6 +167,20 @@ final class MacModel {
 
     func teammate(_ id: String) -> Teammate? {
         teammates.first { $0.id == id }
+    }
+
+    /// "In a call with Jan", "In Watercooler with you & Kees", "Away".
+    func status(of teammate: Teammate) -> String {
+        if !connected { return "Unknown" }
+        if !teammate.callPeerIds.isEmpty || teammate.callRoom != nil {
+            let names = teammate.callPeerIds.compactMap { id -> String? in
+                id == profile?.id ? "you" : self.teammate(id)?.firstName
+            }
+            let with = names.isEmpty ? "" : " with \(names.formatted(.list(type: .and)))"
+            return (teammate.callRoom.map { "In \($0)" } ?? "In a call") + with
+        }
+        if !teammate.isActive { return "Offline" }
+        return teammate.isIdle ? "Away" : "Online"
     }
 
     /// "With Jan", "In Watercooler": who our call elsewhere is with.
@@ -276,6 +300,7 @@ final class MacModel {
             sharingScreen = false
             callStartedAt = nil
             endCallActivity()
+            hotKeys.unregisterAll()
             onDockIconWanted?(false)
             Task { await refresh() }
         case .outgoing(_, let ringing):
@@ -289,6 +314,7 @@ final class MacModel {
             sounds.stop(.incomingCall)
             callElsewhere = nil
             beginCallActivity()
+            registerShortcuts()
         case .active:
             sounds.stop(.ringing)
             if callStartedAt == nil { callStartedAt = Date() }
@@ -346,6 +372,16 @@ final class MacModel {
         if settings.microphone == nil, !settings.useLastUsedMicrophone { return "" }
         guard case .audioDeviceList(let devices)? = try? await core.request(.listAudioDevices) else { return "" }
         return settings.microphoneForCall(available: devices)
+    }
+
+    /// The call's shortcuts, as in Settings; only while in a call.
+    private func registerShortcuts() {
+        hotKeys.register([
+            (settings.shortcutMic, { [weak self] in self?.toggleMute() }),
+            (settings.shortcutCamera, { [weak self] in self?.toggleCamera() }),
+            (settings.shortcutScreenShare, { [weak self] in self?.toggleScreenShare() }),
+            (settings.shortcutHangUp, { [weak self] in self?.hangUp() }),
+        ])
     }
 
     /// Keeps the Mac awake during a call.
