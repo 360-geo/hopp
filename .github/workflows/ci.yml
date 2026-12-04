@@ -13,6 +13,9 @@ jobs:
   backend-go:
     uses: ./.github/workflows/backend_go_reusable.yml
 
+  # Each runs only when its folders change, alongside the others.
   hopp-core:
-    needs: precommit
     uses: ./.github/workflows/hopp_core_reusable.yml
+
+  apple:
+    uses: ./.github/workflows/apple_reusable.yml

@@ -1,0 +1,89 @@
+name: Apple apps CI
+
+# The engine's tests, and both apps built against it, when either changes.
+# Debug builds, unsigned: whether it compiles, not a release (release.yml).
+
+on:
+  workflow_call:
+
+jobs:
+  check-files:
+    runs-on: ubuntu-latest
+    outputs:
+      native: ${{ steps.filter.outputs.native }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Check for changes in engine/ or apple/
+        uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            native:
+              - 'engine/**'
+              - 'apple/**'
+              - '.github/workflows/apple_reusable.yml'
+
+  apps:
+    name: Engine and apps
+    needs: check-files
+    if: ${{ needs.check-files.outputs.native == 'true' || github.event_name == 'workflow_dispatch' }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      CARGO_NET_RETRY: "10"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,aarch64-apple-ios
+          components: rustfmt
+
+      - name: Cache Cargo builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: apple
+          workspaces: engine -> target
+
+      # The prebuilt libwebrtc the iPhone slice links, a download of its own.
+      - name: Cache libwebrtc
+        uses: actions/cache@v4
+        with:
+          path: engine/.webrtc
+          key: webrtc-${{ hashFiles('engine/Cargo.lock') }}
+
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: .spm
+          key: spm-${{ hashFiles('apple/Hopp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+
+      - name: Check formatting
+        working-directory: engine
+        run: cargo fmt --check
+
+      - name: Test the engine
+        working-directory: engine
+        run: cargo test --no-default-features
+
+      - name: Build the Mac app
+        run: |
+          engine/scripts/build-apple.sh --only mac --debug
+          xcodebuild build -quiet \
+            -project apple/Hopp.xcodeproj -scheme HoppMac -configuration Debug \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" -clonedSourcePackagesDirPath "$GITHUB_WORKSPACE/.spm" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build the iPhone app
+        run: |
+          engine/scripts/build-apple.sh --only ios --debug
+          xcodebuild build -quiet \
+            -project apple/Hopp.xcodeproj -scheme Hopp -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" -clonedSourcePackagesDirPath "$GITHUB_WORKSPACE/.spm" \
+            CODE_SIGNING_ALLOWED=NO

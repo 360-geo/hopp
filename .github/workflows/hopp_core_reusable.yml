@@ -40,14 +40,17 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Install Rust
-        uses: actions-rs/toolchain@v1
+        uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: stable
+          components: rustfmt
 
       - name: Run rustfmt
         working-directory: core
         run: cargo fmt --all -- --check
 
+  # Clippy compiles all of the core, so it also tells whether it builds; the
+  # release build itself is release.yml's, which reuses it while core/ stays
+  # the same.
   lint:
     name: Lint (clippy)
     runs-on: ${{ matrix.os }}
@@ -79,34 +82,3 @@ jobs:
       - name: Run clippy
         working-directory: core
         run: cargo clippy --target ${{ matrix.target }} --all-features -- -D warnings
-
-  build:
-    name: Build on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    needs: check-files
-    if: ${{ needs.check-files.outputs.core-changed == 'true' || github.event_name == 'workflow_dispatch' }}
-    # Apple Silicon only, like the releases (release.yml). Upstream also
-    # builds Windows and Intel Macs; their Windows jobs fail on this fork.
-    strategy:
-      matrix:
-        include:
-          - os: macos-26
-            target: aarch64-apple-darwin
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-          ref: ${{ github.event.workflow_run.head_sha }}
-
-      - name: Install Rust
-        run: |
-          rustup target add ${{ matrix.target }}
-
-      - name: Cache Cargo builds
-        uses: Swatinem/rust-cache@v2
-
-      - name: Build
-        working-directory: core
-        run: cargo build --release --target ${{ matrix.target }}
