@@ -11,6 +11,7 @@ import (
 	"hopp-backend/internal/notifications"
 	"hopp-backend/internal/redisutil"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -32,13 +33,33 @@ func init() {
 	}
 }
 
+// wsWriteTimeout bounds a write to a client that stopped reading, so it can't
+// hold the connection's write lock forever.
+const wsWriteTimeout = 10 * time.Second
+
+// lockedConn is a websocket that the read loop (pongs, answers to call
+// requests) and the Redis loop (forwarded messages) both write to: gorilla's
+// connections take one writer at a time.
+type lockedConn struct {
+	*websocket.Conn
+	mu sync.Mutex
+}
+
+func (c *lockedConn) WriteMessage(messageType int, data []byte) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_ = c.Conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
+	return c.Conn.WriteMessage(messageType, data)
+}
+
 func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		ws, err := wsUpgrader.Upgrade(c.Response(), c.Request(), nil)
+		conn, err := wsUpgrader.Upgrade(c.Response(), c.Request(), nil)
 		if err != nil {
 			return err
 		}
-		defer ws.Close()
+		defer conn.Close()
+		ws := &lockedConn{Conn: conn}
 
 		// Kill the connections after 2 heartbeats (30 seconds for old apps)
 		// TODO: Modify after most users are upgraded to >1.0.15
@@ -241,6 +262,7 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 					case parsedMessage.CallEnd != nil,
 						parsedMessage.IncomingCall != nil,
 						parsedMessage.RejectCallMessage != nil,
+						parsedMessage.IncomingCallHandled != nil,
 						parsedMessage.AcceptCallMessage != nil,
 						parsedMessage.CallTokensMessage != nil,
 						parsedMessage.TeammateOnlineMessage != nil,
@@ -273,7 +295,7 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 	}
 }
 
-func sendWSErrorMessage(ws *websocket.Conn, message string) {
+func sendWSErrorMessage(ws *lockedConn, message string) {
 	msg := messages.NewErrorMessage(message)
 	msgJSON, err := json.Marshal(msg)
 	if err != nil {
@@ -282,7 +304,7 @@ func sendWSErrorMessage(ws *websocket.Conn, message string) {
 	ws.WriteMessage(websocket.TextMessage, msgJSON)
 }
 
-func sendCalleeOfflineMessage(ctx echo.Context, ws *websocket.Conn, calleeID string) {
+func sendCalleeOfflineMessage(ctx echo.Context, ws *lockedConn, calleeID string) {
 	msg := messages.NewCalleeOfflineMessage(calleeID)
 	msgJSON, err := json.Marshal(msg)
 	if err != nil {
@@ -309,7 +331,7 @@ func consumePendingCall(ctx context.Context, rdb *redis.Client, callerID, callee
 	return err == nil && pendingCallerID == callerID
 }
 
-func initiateCall(ctx echo.Context, s *common.ServerState, ws *websocket.Conn, rdb *redis.PubSub, callerId, calleeID string) {
+func initiateCall(ctx echo.Context, s *common.ServerState, ws *lockedConn, rdb *redis.PubSub, callerId, calleeID string) {
 	rdbCtx := context.Background()
 	calleeChannelID := redisutil.GetUserChannel(calleeID)
 	dedupeKey := dedupeCallKey(callerId, calleeID)
@@ -697,7 +719,7 @@ func publishTeammateOnlineMessage(ctx echo.Context, s *common.ServerState, userI
 // user to join. It verifies the inviter is in an active room, checks the
 // invitee is online and a teammate, then forwards an incoming_invite to the
 // invitee.
-func initiateInvite(ctx echo.Context, s *common.ServerState, ws *websocket.Conn, inviterID, inviteeID, inviteID string) {
+func initiateInvite(ctx echo.Context, s *common.ServerState, ws *lockedConn, inviterID, inviteeID, inviteID string) {
 	rdbCtx := context.Background()
 	inviteeChannelID := redisutil.GetUserChannel(inviteeID)
 

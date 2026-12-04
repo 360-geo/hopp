@@ -371,6 +371,7 @@ type ParsedMessage struct {
 	IncomingCall          *IncomingCallMessage
 	AcceptCallMessage     *AcceptCallMessage
 	RejectCallMessage     *RejectCallMessage
+	IncomingCallHandled   *IncomingCallHandledMessage
 	CallTokensMessage     *CallTokensMessage
 	TeammateOnlineMessage *TeammateOnlineMessage
 	PresenceChanged       *PresenceChangedMessage
@@ -418,6 +419,12 @@ func ParseMessage(data []byte) (*ParsedMessage, error) {
 			return nil, err
 		}
 		parsed.RejectCallMessage = &msg
+	case MessageTypeIncomingCallHandled:
+		var msg IncomingCallHandledMessage
+		if err := json.Unmarshal(data, &msg); err != nil {
+			return nil, err
+		}
+		parsed.IncomingCallHandled = &msg
 	case MessageTypeCallAccept:
 		var msg AcceptCallMessage
 		if err := json.Unmarshal(data, &msg); err != nil {
