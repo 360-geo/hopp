@@ -214,6 +214,15 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 					rejectInvite(c, server, user.ID, *parsedMessage.InviteRejectMessage)
 				case parsedMessage.InviteCancelMessage != nil:
 					cancelInvite(c, server, user.ID, *parsedMessage.InviteCancelMessage)
+				case parsedMessage.JoinRequest != nil:
+					c.Logger().Info("Received join request")
+					initiateJoinRequest(c, server, ws, user.ID, *parsedMessage.JoinRequest)
+				case parsedMessage.JoinRequestAccept != nil:
+					answerJoinRequest(c, server, user.ID, parsedMessage.JoinRequestAccept.Payload, true)
+				case parsedMessage.JoinRequestReject != nil:
+					answerJoinRequest(c, server, user.ID, parsedMessage.JoinRequestReject.Payload, false)
+				case parsedMessage.JoinRequestCancel != nil:
+					cancelJoinRequest(c, server, user.ID, parsedMessage.JoinRequestCancel.Payload)
 				default:
 					c.Logger().Warn("Unknown message type")
 				}
@@ -271,7 +280,11 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 						parsedMessage.IncomingInvite != nil,
 						parsedMessage.InviteAcceptMessage != nil,
 						parsedMessage.InviteRejectMessage != nil,
-						parsedMessage.InviteCancelMessage != nil:
+						parsedMessage.InviteCancelMessage != nil,
+						parsedMessage.IncomingJoinRequest != nil,
+						parsedMessage.JoinRequestAccept != nil,
+						parsedMessage.JoinRequestReject != nil,
+						parsedMessage.JoinRequestCancel != nil:
 						var base messages.BaseMessage
 						if err := json.Unmarshal([]byte(msg.Payload), &base); err != nil {
 							c.Logger().Error("Invalid Redis message:", err)
@@ -833,6 +846,159 @@ func cancelInvite(ctx echo.Context, s *common.ServerState, inviterID string, mes
 		return
 	}
 	s.Redis.Publish(context.Background(), redisutil.GetUserChannel(inviteeID), payloadJSON)
+}
+
+// Join requests: someone asks to join the call a teammate is in. Everyone in
+// that call is asked, and the first to answer decides. A yes tells the asker
+// to join with POST /api/auth/call/join/{answerer_id}.
+
+// joinRequestTTL outlasts the apps' own minute of asking.
+const joinRequestTTL = 2 * time.Minute
+
+func pendingJoinRequestKey(requesterID, requestID string) string {
+	return "join:pending:" + requesterID + ":" + requestID
+}
+
+// recordJoinRequest keeps which call a request is for until it's answered,
+// given up or expires.
+func recordJoinRequest(rdb *redis.Client, requesterID, requestID, roomName string) error {
+	return rdb.Set(context.Background(), pendingJoinRequestKey(requesterID, requestID), roomName, joinRequestTTL).Err()
+}
+
+// claimJoinRequest ends the pending request for someone answering from
+// answererRoom, and returns its room. Only someone in that call can answer,
+// and only once: a second answer, or one for a request that's over, gets false.
+func claimJoinRequest(rdb *redis.Client, requesterID, requestID, answererRoom string) (string, bool) {
+	ctx := context.Background()
+	key := pendingJoinRequestKey(requesterID, requestID)
+	roomName, err := rdb.Get(ctx, key).Result()
+	if err != nil || roomName == "" || roomName != answererRoom {
+		return "", false
+	}
+	if removed, err := rdb.Del(ctx, key).Result(); err != nil || removed == 0 {
+		return "", false
+	}
+	return roomName, true
+}
+
+func publishToUser(s *common.ServerState, userID string, message any) {
+	data, err := json.Marshal(message)
+	if err != nil {
+		return
+	}
+	s.Redis.Publish(context.Background(), redisutil.GetUserChannel(userID), data)
+}
+
+// initiateJoinRequest asks everyone in targetID's call to let requesterID in.
+// The asker hears "not-in-call" when there's no such call to join.
+func initiateJoinRequest(ctx echo.Context, s *common.ServerState, ws *lockedConn, requesterID string, message messages.JoinRequestMessage) {
+	rdbCtx := context.Background()
+	targetID, requestID := message.Payload.TargetID, message.Payload.RequestID
+	notInCall := func() {
+		data, err := json.Marshal(messages.NewJoinRequestRejectMessage(requestID, "", messages.JoinRejectNotInCall))
+		if err == nil {
+			ws.WriteMessage(websocket.TextMessage, data)
+		}
+	}
+	if s.CallState == nil || targetID == "" || requestID == "" || targetID == requesterID {
+		notInCall()
+		return
+	}
+	requester, err := models.GetUserByID(s.DB, requesterID)
+	if err != nil {
+		ctx.Logger().Error("initiateJoinRequest: error getting requester: ", err)
+		notInCall()
+		return
+	}
+	target, err := models.GetUserByID(s.DB, targetID)
+	if err != nil || !sameTeam(requester.TeamID, target.TeamID) {
+		ctx.Logger().Warn("initiateJoinRequest: blocked request to join a non-teammate: ", requesterID, " -> ", targetID)
+		notInCall()
+		return
+	}
+	roomName, found, err := s.CallState.GetUserRoom(rdbCtx, targetID)
+	if err != nil || !found || roomName == "" {
+		notInCall()
+		return
+	}
+	members, err := s.CallState.RoomMembers(rdbCtx, roomName)
+	if err != nil {
+		ctx.Logger().Warnf("initiateJoinRequest: reading the members of %s: %v", roomName, err)
+	}
+	asked := make([]string, 0, len(members))
+	for _, member := range members {
+		if member == requesterID {
+			// Already in it (on another device): taking the call over doesn't need asking.
+			notInCall()
+			return
+		}
+		asked = append(asked, member)
+	}
+	if len(asked) == 0 {
+		notInCall()
+		return
+	}
+	if err := recordJoinRequest(s.Redis, requesterID, requestID, roomName); err != nil {
+		ctx.Logger().Error("initiateJoinRequest: error recording the request: ", err)
+		sendWSErrorMessage(ws, "Join requests are unavailable right now")
+		return
+	}
+	incoming := messages.NewIncomingJoinRequestMessage(requesterID, requestID, time.Now().Unix())
+	for _, member := range asked {
+		publishToUser(s, member, incoming)
+	}
+}
+
+// answerJoinRequest lets the asker in (or not), if answererID is in the call
+// asked about and nobody answered yet; the others in it stop asking.
+func answerJoinRequest(ctx echo.Context, s *common.ServerState, answererID string, payload messages.JoinRequestAnswerPayload, accept bool) {
+	if s.CallState == nil {
+		return
+	}
+	answererRoom, found, err := s.CallState.GetUserRoom(context.Background(), answererID)
+	if err != nil || !found {
+		ctx.Logger().Warn("Dropped an answer to a join request from someone not in a call")
+		return
+	}
+	roomName, ok := claimJoinRequest(s.Redis, payload.RequesterID, payload.RequestID, answererRoom)
+	if !ok {
+		ctx.Logger().Info("Dropped an answer to a join request that's over or for another call")
+		return
+	}
+	if accept {
+		publishToUser(s, payload.RequesterID, messages.NewJoinRequestAcceptMessage(payload.RequestID, answererID))
+	} else {
+		publishToUser(s, payload.RequesterID,
+			messages.NewJoinRequestRejectMessage(payload.RequestID, answererID, messages.JoinRejectRejected))
+	}
+	endJoinRequest(ctx, s, roomName, payload.RequesterID, payload.RequestID, answererID)
+}
+
+// cancelJoinRequest: the asker gives up.
+func cancelJoinRequest(ctx echo.Context, s *common.ServerState, requesterID string, payload messages.JoinRequestCancelPayload) {
+	roomName, err := s.Redis.GetDel(context.Background(), pendingJoinRequestKey(requesterID, payload.RequestID)).Result()
+	if err != nil {
+		return
+	}
+	endJoinRequest(ctx, s, roomName, requesterID, payload.RequestID, "")
+}
+
+// endJoinRequest tells those in the call (but `except`) to stop asking.
+func endJoinRequest(ctx echo.Context, s *common.ServerState, roomName, requesterID, requestID, except string) {
+	if s.CallState == nil {
+		return
+	}
+	members, err := s.CallState.RoomMembers(context.Background(), roomName)
+	if err != nil {
+		ctx.Logger().Warnf("endJoinRequest: reading the members of %s: %v", roomName, err)
+		return
+	}
+	over := messages.NewJoinRequestCancelMessage(requesterID, requestID)
+	for _, member := range members {
+		if member != except && member != requesterID {
+			publishToUser(s, member, over)
+		}
+	}
 }
 
 // setIdleStatus records whether the user's app reports them as idle. Teammates

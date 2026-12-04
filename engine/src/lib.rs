@@ -44,6 +44,9 @@ const OUTGOING_RING: Duration = Duration::from_secs(65);
 const INCOMING_RING: Duration = Duration::from_secs(60);
 /// How long after accepting we wait for the call's tokens.
 const TOKENS_WAIT: Duration = Duration::from_secs(20);
+/// How long we ask to join a call before giving up, as long as their apps
+/// keep asking.
+const ASKING_WAIT: Duration = Duration::from_secs(60);
 
 /// The connection to the server, which carries calls. Calls can only be
 /// placed or answered while `Connected`.
@@ -75,6 +78,10 @@ pub enum CallState {
         teammate_id: String,
         ringing: bool,
     },
+    /// We asked to join the call a teammate is in; someone in it answers.
+    Asking {
+        teammate_id: String,
+    },
     /// A teammate is ringing us.
     Incoming {
         caller_id: String,
@@ -104,6 +111,8 @@ pub enum CallFailure {
     AlreadyCalling,
     TrialEnded,
     NoAnswer,
+    /// The call we asked to join is over.
+    NotInCall,
     /// Joining the call's audio failed, or it dropped.
     Media {
         message: String,
@@ -131,6 +140,17 @@ pub enum EngineEvent {
     /// The names of the others in the call.
     ParticipantsChanged {
         names: Vec<String>,
+    },
+    /// Someone asks to join the call we're in: let them in, or not, with
+    /// `answer_join_request`.
+    JoinRequested {
+        requester_id: String,
+        request_id: String,
+    },
+    /// A request to join our call is over: they gave up, or someone else in
+    /// the call answered it.
+    JoinRequestEnded {
+        request_id: String,
     },
     /// The server refused the token: sign in again.
     SessionExpired,
@@ -344,6 +364,19 @@ impl HoppEngine {
         self.inner.call(teammate_id);
     }
 
+    /// Asks to join the call a teammate is in. The first in it to answer
+    /// decides: `Asking` goes on to `Connecting` and `Active`, or ends with
+    /// `CallFailed` (`Rejected`, `NotInCall`, `NoAnswer`). Hang up to stop asking.
+    pub fn ask_to_join(&self, teammate_id: String) {
+        self.inner.ask_to_join(teammate_id);
+    }
+
+    /// Lets someone into our call (`JoinRequested`), or not.
+    pub fn answer_join_request(&self, requester_id: String, request_id: String, accept: bool) {
+        self.inner
+            .answer_join_request(requester_id, request_id, accept);
+    }
+
     /// Picks up the ringing call.
     pub fn accept(&self) {
         self.inner.accept();
@@ -463,6 +496,8 @@ struct State {
     media_pending: bool,
     /// Away from the computer, as the app said last.
     idle: bool,
+    /// While `Asking`: our request's id.
+    join_request: Option<String>,
 }
 
 impl Default for State {
@@ -478,6 +513,7 @@ impl Default for State {
             awaiting_tokens: false,
             media_pending: false,
             idle: false,
+            join_request: None,
         }
     }
 }
@@ -489,6 +525,7 @@ impl State {
             self.generation += 1;
             self.awaiting_tokens = false;
             self.media_pending = false;
+            self.join_request = None;
             if let Some(timer) = self.timer.take() {
                 timer.abort();
             }
@@ -503,10 +540,11 @@ impl State {
             .is_some_and(|signaling| signaling.send(&message))
     }
 
-    /// The other side of the call, if there is a call.
+    /// The other side of the call, if there is a call. Not while asking to
+    /// join one: that has no other side yet.
     fn peer(&self) -> Option<&str> {
         match &self.call {
-            CallState::Idle => None,
+            CallState::Idle | CallState::Asking { .. } => None,
             CallState::Outgoing { teammate_id, .. } => Some(teammate_id),
             CallState::Incoming { caller_id } => Some(caller_id),
             CallState::Connecting { peer_id } | CallState::Active { peer_id, .. } => Some(peer_id),
@@ -638,6 +676,13 @@ impl Inner {
             CallState::Incoming { .. } => {
                 vec![state.transition(CallState::Idle), EngineEvent::CallEnded]
             }
+            // Its answer would come over the connection.
+            CallState::Asking { .. } => vec![
+                state.transition(CallState::Idle),
+                EngineEvent::CallFailed {
+                    failure: CallFailure::NotConnected,
+                },
+            ],
             _ => vec![],
         }
     }
@@ -681,6 +726,45 @@ impl Inner {
             vec![event]
         };
         self.emit(events);
+    }
+
+    fn ask_to_join(self: &Arc<Self>, teammate_id: String) {
+        let events = {
+            let mut state = self.state.lock();
+            if state.call != CallState::Idle {
+                log::warn!("engine: already in a call, not asking to join {teammate_id}'s");
+                return;
+            }
+            let request_id = new_request_id(state.generation);
+            if state.connection != ConnectionState::Connected
+                || !state.send(ClientMessage::JoinRequest {
+                    target_id: teammate_id.clone(),
+                    request_id: request_id.clone(),
+                })
+            {
+                drop(state);
+                self.emit([EngineEvent::CallFailed {
+                    failure: CallFailure::NotConnected,
+                }]);
+                return;
+            }
+            let event = state.transition(CallState::Asking { teammate_id });
+            state.join_request = Some(request_id);
+            let generation = state.generation;
+            state.timer = Some(self.after(ASKING_WAIT, move |engine| {
+                engine.asking_timed_out(generation)
+            }));
+            vec![event]
+        };
+        self.emit(events);
+    }
+
+    fn answer_join_request(&self, requester_id: String, request_id: String, accept: bool) {
+        self.state.lock().send(ClientMessage::JoinRequestAnswer {
+            requester_id,
+            request_id,
+            accept,
+        });
     }
 
     fn accept(self: &Arc<Self>) {
@@ -767,6 +851,15 @@ impl Inner {
     fn end_call_locally(&self, notify: bool) {
         let (events, active) = {
             let mut state = self.state.lock();
+            if let CallState::Asking { .. } = state.call {
+                if let (true, Some(request_id)) = (notify, state.join_request.take()) {
+                    state.send(ClientMessage::JoinRequestCancel { request_id });
+                }
+                let event = state.transition(CallState::Idle);
+                drop(state);
+                self.emit([event, EngineEvent::CallEnded]);
+                return;
+            }
             let Some(peer) = state.peer().map(str::to_owned) else {
                 return;
             };
@@ -834,6 +927,36 @@ impl Inner {
                 state.send(ClientMessage::PresenceAck { room, in_call });
             }
             ServerMessage::TeammatesChanged => self.emit([EngineEvent::TeammatesChanged]),
+            ServerMessage::IncomingJoinRequest {
+                requester_id,
+                request_id,
+            } => {
+                // Only the device that's in the call is asked.
+                let in_call = matches!(
+                    self.state.lock().call,
+                    CallState::Connecting { .. } | CallState::Active { .. }
+                );
+                if in_call {
+                    self.emit([EngineEvent::JoinRequested {
+                        requester_id,
+                        request_id,
+                    }]);
+                }
+            }
+            ServerMessage::JoinRequestCancel { request_id, .. } => {
+                self.emit([EngineEvent::JoinRequestEnded { request_id }])
+            }
+            ServerMessage::JoinRequestAccept {
+                request_id,
+                answerer_id,
+            } => self.on_let_in(request_id, answerer_id),
+            ServerMessage::JoinRequestReject { request_id, reason } => {
+                let failure = match reason.as_deref() {
+                    Some("not-in-call") => CallFailure::NotInCall,
+                    _ => CallFailure::Rejected,
+                };
+                self.stop_asking(&request_id, failure);
+            }
             ServerMessage::Error { message } => self.emit([EngineEvent::ServerError { message }]),
             ServerMessage::Other(_) => {}
         }
@@ -917,6 +1040,81 @@ impl Inner {
         self.emit(events);
     }
 
+    /// Someone in the call let us in: join it through them. The server only
+    /// lets in whom it asked, so the tokens come over HTTP, as for a take-over.
+    fn on_let_in(self: &Arc<Self>, request_id: String, answerer_id: String) {
+        let (event, generation) = {
+            let mut state = self.state.lock();
+            if !matches!(state.call, CallState::Asking { .. })
+                || state.join_request.as_deref() != Some(request_id.as_str())
+            {
+                return;
+            }
+            if let Some(timer) = state.timer.take() {
+                timer.abort();
+            }
+            state.join_request = None;
+            let event = state.transition(CallState::Connecting {
+                peer_id: answerer_id.clone(),
+            });
+            state.awaiting_tokens = true;
+            let generation = state.generation;
+            state.timer = Some(self.after(TOKENS_WAIT, move |engine| {
+                engine.tokens_timed_out(generation)
+            }));
+            (event, generation)
+        };
+        self.emit([event]);
+
+        let engine = self.clone();
+        self.runtime.spawn(async move {
+            match engine.api.join_call(&answerer_id).await {
+                Ok(tokens) => engine.on_call_tokens(
+                    Tokens {
+                        audio: tokens.audio_token,
+                        video: tokens.video_token,
+                    },
+                    answerer_id,
+                ),
+                Err(e) => {
+                    let e = engine.check_session(Err::<(), _>(e)).unwrap_err();
+                    let events = {
+                        let mut state = engine.state.lock();
+                        if state.generation != generation || !state.awaiting_tokens {
+                            return;
+                        }
+                        vec![
+                            state.transition(CallState::Idle),
+                            EngineEvent::CallFailed {
+                                failure: CallFailure::Media {
+                                    message: format!("joining the call: {e}"),
+                                },
+                            },
+                        ]
+                    };
+                    engine.emit(events);
+                }
+            }
+        });
+    }
+
+    /// Our request to join is over without getting in.
+    fn stop_asking(&self, request_id: &str, failure: CallFailure) {
+        let events = {
+            let mut state = self.state.lock();
+            if !matches!(state.call, CallState::Asking { .. })
+                || state.join_request.as_deref() != Some(request_id)
+            {
+                return;
+            }
+            vec![
+                state.transition(CallState::Idle),
+                EngineEvent::CallFailed { failure },
+            ]
+        };
+        self.emit(events);
+    }
+
     fn on_call_tokens(self: &Arc<Self>, tokens: Tokens, participant: String) {
         let (events, generation) = {
             let mut state = self.state.lock();
@@ -947,7 +1145,7 @@ impl Inner {
         self.runtime.spawn(async move {
             if engine.external_media {
                 match engine.api.livekit_url().await {
-                    Ok(livekit_url) => engine.ask_to_join(generation, livekit_url, tokens),
+                    Ok(livekit_url) => engine.hand_call_to_app(generation, livekit_url, tokens),
                     Err(e) => engine
                         .media_failed_in(generation, format!("asking for the call server: {e}")),
                 }
@@ -1036,7 +1234,7 @@ impl Inner {
 
     // ---- External media: the app joins ----
 
-    fn ask_to_join(&self, generation: u64, livekit_url: String, tokens: Tokens) {
+    fn hand_call_to_app(&self, generation: u64, livekit_url: String, tokens: Tokens) {
         {
             let state = self.state.lock();
             if state.generation != generation || !state.media_pending {
@@ -1155,6 +1353,24 @@ impl Inner {
         self.emit(events);
     }
 
+    fn asking_timed_out(&self, generation: u64) {
+        let request_id = {
+            let mut state = self.state.lock();
+            if state.generation != generation {
+                return;
+            }
+            let Some(request_id) = state.join_request.take() else {
+                return;
+            };
+            state.send(ClientMessage::JoinRequestCancel {
+                request_id: request_id.clone(),
+            });
+            state.join_request = Some(request_id.clone());
+            request_id
+        };
+        self.stop_asking(&request_id, CallFailure::NoAnswer);
+    }
+
     fn tokens_timed_out(&self, generation: u64) {
         let events = {
             let mut state = self.state.lock();
@@ -1198,6 +1414,15 @@ impl Inner {
             self.runtime.spawn(active.leave());
         }
     }
+}
+
+/// An id for a request to join, unique enough among one user's requests.
+fn new_request_id(generation: u64) -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    format!("{nanos:x}-{generation:x}")
 }
 
 /// The engine against fake servers: one that breaks off the TLS handshake,
@@ -1320,7 +1545,7 @@ mod tests {
         };
         engine
             .inner
-            .ask_to_join(generation, "wss://lk.example.com".into(), tokens());
+            .hand_call_to_app(generation, "wss://lk.example.com".into(), tokens());
         let join = wait_for(&rx, Duration::from_secs(1), |e| {
             matches!(e, EngineEvent::JoinCall { .. })
         });
@@ -1357,7 +1582,7 @@ mod tests {
         engine.hang_up();
         engine
             .inner
-            .ask_to_join(generation, "wss://lk".into(), tokens());
+            .hand_call_to_app(generation, "wss://lk".into(), tokens());
         assert!(rx
             .try_iter()
             .all(|e| !matches!(e, EngineEvent::JoinCall { .. })));
@@ -1383,6 +1608,93 @@ mod tests {
             matches!(e, EngineEvent::CallMovedElsewhere)
         });
         assert_eq!(engine.call_state(), CallState::Idle);
+    }
+
+    #[test]
+    fn asking_to_join_ends_with_the_answer() {
+        let (tx, rx) = std_mpsc::channel();
+        let engine =
+            HoppEngine::new("127.0.0.1:9".into(), Arc::new(Recorder(Mutex::new(tx)))).unwrap();
+        let asking = |engine: &HoppEngine, request_id: &str| {
+            let mut state = engine.inner.state.lock();
+            state.transition(CallState::Asking {
+                teammate_id: "usr_2".into(),
+            });
+            state.join_request = Some(request_id.into());
+        };
+        let reject = |request_id: &str, reason: Option<&str>| ServerMessage::JoinRequestReject {
+            request_id: request_id.into(),
+            reason: reason.map(Into::into),
+        };
+
+        // A no to another request changes nothing; to ours, it ends the asking.
+        asking(&engine, "r1");
+        engine.inner.on_server_message(reject("r0", None));
+        assert!(matches!(engine.call_state(), CallState::Asking { .. }));
+        engine
+            .inner
+            .on_server_message(reject("r1", Some("not-in-call")));
+        wait_for(&rx, Duration::from_secs(1), |e| {
+            matches!(
+                e,
+                EngineEvent::CallFailed {
+                    failure: CallFailure::NotInCall
+                }
+            )
+        });
+        assert_eq!(engine.call_state(), CallState::Idle);
+
+        // Hanging up stops asking.
+        asking(&engine, "r2");
+        engine.hang_up();
+        wait_for(&rx, Duration::from_secs(1), |e| {
+            matches!(e, EngineEvent::CallEnded)
+        });
+        assert_eq!(engine.call_state(), CallState::Idle);
+
+        // Let in: we join through whoever answered. Joining fails here (no
+        // server), so the call ends with the reason.
+        asking(&engine, "r3");
+        engine
+            .inner
+            .on_server_message(ServerMessage::JoinRequestAccept {
+                request_id: "r3".into(),
+                answerer_id: "usr_4".into(),
+            });
+        wait_for(
+            &rx,
+            Duration::from_secs(1),
+            |e| matches!(e, EngineEvent::CallStateChanged { state: CallState::Connecting { peer_id } } if peer_id == "usr_4"),
+        );
+        wait_for(&rx, Duration::from_secs(5), |e| {
+            matches!(
+                e,
+                EngineEvent::CallFailed {
+                    failure: CallFailure::Media { .. }
+                }
+            )
+        });
+        assert_eq!(engine.call_state(), CallState::Idle);
+
+        // Requests to join our call reach only the device that's in it.
+        let incoming = || ServerMessage::IncomingJoinRequest {
+            requester_id: "usr_5".into(),
+            request_id: "r9".into(),
+        };
+        engine.inner.on_server_message(incoming());
+        assert!(rx
+            .try_iter()
+            .all(|e| !matches!(e, EngineEvent::JoinRequested { .. })));
+        engine.inner.state.lock().transition(CallState::Active {
+            peer_id: "usr_2".into(),
+            muted: false,
+        });
+        engine.inner.on_server_message(incoming());
+        wait_for(
+            &rx,
+            Duration::from_secs(1),
+            |e| matches!(e, EngineEvent::JoinRequested { requester_id, request_id } if requester_id == "usr_5" && request_id == "r9"),
+        );
     }
 
     fn assert_call_refused(engine: &HoppEngine, rx: &std_mpsc::Receiver<EngineEvent>) {

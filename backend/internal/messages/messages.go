@@ -63,6 +63,19 @@ const (
 	MessageTypeInviteReject MessageType = "invite_reject"
 	// Client -> Server -> Client: Cancel a pending invite
 	MessageTypeInviteCancel MessageType = "invite_cancel"
+
+	// Client -> Server: Ask to join a teammate's call (with their id)
+	MessageTypeJoinRequest MessageType = "join_request"
+	// Server -> Client: Someone asks to join the call we're in (with their id)
+	MessageTypeIncomingJoinRequest MessageType = "incoming_join_request"
+	// Client -> Server: Let them in. Server -> Client: you may join (POST
+	// /api/auth/call/join/{accepter_id})
+	MessageTypeJoinRequestAccept MessageType = "join_request_accept"
+	// Client -> Server: Keep them out. Server -> Client: you may not join
+	MessageTypeJoinRequestReject MessageType = "join_request_reject"
+	// Client -> Server: The asker gives up. Server -> Client: the request is
+	// over (given up, or answered by someone else in the call)
+	MessageTypeJoinRequestCancel MessageType = "join_request_cancel"
 )
 
 // BaseMessage represents the common structure of all WebSocket messages
@@ -359,6 +372,96 @@ type InviteCancelMessage struct {
 	} `json:"payload"`
 }
 
+// JoinRequestMessage asks to join the call TargetID is in.
+type JoinRequestMessage struct {
+	Type    MessageType `json:"type"`
+	Payload struct {
+		TargetID  string `json:"target_id" validate:"required"`
+		RequestID string `json:"request_id" validate:"required"`
+	} `json:"payload"`
+}
+
+// IncomingJoinRequestPayload tells the people in a call who asks to join it.
+type IncomingJoinRequestPayload struct {
+	RequesterID string `json:"requester_id"`
+	RequestID   string `json:"request_id"`
+	InitiatedAt *int64 `json:"initiated_at,omitempty"`
+}
+
+type IncomingJoinRequestMessage struct {
+	Type    MessageType                `json:"type"`
+	Payload IncomingJoinRequestPayload `json:"payload"`
+}
+
+// JoinRequestAnswerPayload is someone in the call letting the asker in or
+// not. To the asker it carries who answered and, for a no, why.
+type JoinRequestAnswerPayload struct {
+	RequesterID  string `json:"requester_id,omitempty"`
+	RequestID    string `json:"request_id" validate:"required"`
+	AnswererID   string `json:"answerer_id,omitempty"`
+	RejectReason string `json:"reject_reason,omitempty"`
+}
+
+type JoinRequestAcceptMessage struct {
+	Type    MessageType              `json:"type"`
+	Payload JoinRequestAnswerPayload `json:"payload"`
+}
+
+type JoinRequestRejectMessage struct {
+	Type    MessageType              `json:"type"`
+	Payload JoinRequestAnswerPayload `json:"payload"`
+}
+
+// JoinRequestCancelPayload ends a request: the asker gives up, or to the
+// others in the call, someone answered it.
+type JoinRequestCancelPayload struct {
+	RequesterID string `json:"requester_id,omitempty"`
+	RequestID   string `json:"request_id" validate:"required"`
+}
+
+type JoinRequestCancelMessage struct {
+	Type    MessageType              `json:"type"`
+	Payload JoinRequestCancelPayload `json:"payload"`
+}
+
+// Why a join request got a no.
+const (
+	JoinRejectRejected  = "rejected"
+	JoinRejectNotInCall = "not-in-call"
+)
+
+func NewIncomingJoinRequestMessage(requesterID, requestID string, initiatedAt int64) IncomingJoinRequestMessage {
+	return IncomingJoinRequestMessage{
+		Type: MessageTypeIncomingJoinRequest,
+		Payload: IncomingJoinRequestPayload{
+			RequesterID: requesterID,
+			RequestID:   requestID,
+			InitiatedAt: &initiatedAt,
+		},
+	}
+}
+
+func NewJoinRequestAcceptMessage(requestID, answererID string) JoinRequestAcceptMessage {
+	return JoinRequestAcceptMessage{
+		Type:    MessageTypeJoinRequestAccept,
+		Payload: JoinRequestAnswerPayload{RequestID: requestID, AnswererID: answererID},
+	}
+}
+
+func NewJoinRequestRejectMessage(requestID, answererID, reason string) JoinRequestRejectMessage {
+	return JoinRequestRejectMessage{
+		Type:    MessageTypeJoinRequestReject,
+		Payload: JoinRequestAnswerPayload{RequestID: requestID, AnswererID: answererID, RejectReason: reason},
+	}
+}
+
+func NewJoinRequestCancelMessage(requesterID, requestID string) JoinRequestCancelMessage {
+	return JoinRequestCancelMessage{
+		Type:    MessageTypeJoinRequestCancel,
+		Payload: JoinRequestCancelPayload{RequesterID: requesterID, RequestID: requestID},
+	}
+}
+
 // ParsedMessage is a union type of all possible message types
 type ParsedMessage struct {
 	Success               *SuccessMessage
@@ -383,6 +486,11 @@ type ParsedMessage struct {
 	InviteAcceptMessage   *InviteAcceptMessage
 	InviteRejectMessage   *InviteRejectMessage
 	InviteCancelMessage   *InviteCancelMessage
+	JoinRequest           *JoinRequestMessage
+	IncomingJoinRequest   *IncomingJoinRequestMessage
+	JoinRequestAccept     *JoinRequestAcceptMessage
+	JoinRequestReject     *JoinRequestRejectMessage
+	JoinRequestCancel     *JoinRequestCancelMessage
 }
 
 // ParseMessage parses a raw message into a ParsedMessage
@@ -509,6 +617,36 @@ func ParseMessage(data []byte) (*ParsedMessage, error) {
 			return nil, err
 		}
 		parsed.InviteCancelMessage = &msg
+	case MessageTypeJoinRequest:
+		var msg JoinRequestMessage
+		if err := json.Unmarshal(data, &msg); err != nil {
+			return nil, err
+		}
+		parsed.JoinRequest = &msg
+	case MessageTypeIncomingJoinRequest:
+		var msg IncomingJoinRequestMessage
+		if err := json.Unmarshal(data, &msg); err != nil {
+			return nil, err
+		}
+		parsed.IncomingJoinRequest = &msg
+	case MessageTypeJoinRequestAccept:
+		var msg JoinRequestAcceptMessage
+		if err := json.Unmarshal(data, &msg); err != nil {
+			return nil, err
+		}
+		parsed.JoinRequestAccept = &msg
+	case MessageTypeJoinRequestReject:
+		var msg JoinRequestRejectMessage
+		if err := json.Unmarshal(data, &msg); err != nil {
+			return nil, err
+		}
+		parsed.JoinRequestReject = &msg
+	case MessageTypeJoinRequestCancel:
+		var msg JoinRequestCancelMessage
+		if err := json.Unmarshal(data, &msg); err != nil {
+			return nil, err
+		}
+		parsed.JoinRequestCancel = &msg
 	}
 
 	return parsed, nil

@@ -48,6 +48,28 @@ pub(crate) enum ServerMessage {
     },
     /// A teammate came online, or someone's call state changed.
     TeammatesChanged,
+    /// Someone asks to join the call we're in.
+    IncomingJoinRequest {
+        requester_id: String,
+        request_id: String,
+    },
+    /// Someone in the call let us in: join it through `answerer_id`.
+    JoinRequestAccept {
+        request_id: String,
+        answerer_id: String,
+    },
+    /// We may not join: they said no (`rejected`) or there's no call to
+    /// join any more (`not-in-call`).
+    JoinRequestReject {
+        request_id: String,
+        reason: Option<String>,
+    },
+    /// A request to join our call is over: given up, or answered by someone
+    /// else in it.
+    JoinRequestCancel {
+        requester_id: String,
+        request_id: String,
+    },
     Error {
         message: String,
     },
@@ -99,6 +121,22 @@ pub(crate) fn parse(raw: &str) -> Option<ServerMessage> {
             room: text(p, "room")?,
         },
         "teammate_online" | "presence_changed" => ServerMessage::TeammatesChanged,
+        "incoming_join_request" => ServerMessage::IncomingJoinRequest {
+            requester_id: text(p, "requester_id")?,
+            request_id: text(p, "request_id")?,
+        },
+        "join_request_accept" => ServerMessage::JoinRequestAccept {
+            request_id: text(p, "request_id")?,
+            answerer_id: text(p, "answerer_id")?,
+        },
+        "join_request_reject" => ServerMessage::JoinRequestReject {
+            request_id: text(p, "request_id")?,
+            reason: text(p, "reject_reason"),
+        },
+        "join_request_cancel" => ServerMessage::JoinRequestCancel {
+            requester_id: text(p, "requester_id").unwrap_or_default(),
+            request_id: text(p, "request_id")?,
+        },
         "error" => ServerMessage::Error {
             message: text(p, "error").unwrap_or_default(),
         },
@@ -129,6 +167,21 @@ pub(crate) enum ClientMessage {
     IdleStatus {
         idle: bool,
     },
+    /// Asks to join the call `target_id` is in.
+    JoinRequest {
+        target_id: String,
+        request_id: String,
+    },
+    /// Lets someone into our call, or not.
+    JoinRequestAnswer {
+        requester_id: String,
+        request_id: String,
+        accept: bool,
+    },
+    /// We stop asking to join.
+    JoinRequestCancel {
+        request_id: String,
+    },
     Ping,
 }
 
@@ -148,6 +201,28 @@ impl ClientMessage {
                 ("presence_ack", json!({ "room": room, "in_call": in_call }))
             }
             Self::IdleStatus { idle } => ("idle_status", json!({ "idle": idle })),
+            Self::JoinRequest {
+                target_id,
+                request_id,
+            } => (
+                "join_request",
+                json!({ "target_id": target_id, "request_id": request_id }),
+            ),
+            Self::JoinRequestAnswer {
+                requester_id,
+                request_id,
+                accept,
+            } => (
+                if *accept {
+                    "join_request_accept"
+                } else {
+                    "join_request_reject"
+                },
+                json!({ "requester_id": requester_id, "request_id": request_id }),
+            ),
+            Self::JoinRequestCancel { request_id } => {
+                ("join_request_cancel", json!({ "request_id": request_id }))
+            }
             Self::Ping => ("ping", json!({ "message": "ping" })),
         };
         json!({ "type": kind, "payload": payload }).to_string()
@@ -202,6 +277,59 @@ mod tests {
             Some(ServerMessage::IncomingCallHandled {
                 caller_id: "usr_1".into()
             })
+        );
+    }
+
+    #[test]
+    fn parses_join_requests() {
+        assert_eq!(
+            parse(
+                r#"{"type":"incoming_join_request","payload":{"requester_id":"usr_3","request_id":"r1","initiated_at":1}}"#
+            ),
+            Some(ServerMessage::IncomingJoinRequest {
+                requester_id: "usr_3".into(),
+                request_id: "r1".into()
+            })
+        );
+        assert_eq!(
+            parse(
+                r#"{"type":"join_request_accept","payload":{"request_id":"r1","answerer_id":"usr_2"}}"#
+            ),
+            Some(ServerMessage::JoinRequestAccept {
+                request_id: "r1".into(),
+                answerer_id: "usr_2".into()
+            })
+        );
+        assert_eq!(
+            parse(
+                r#"{"type":"join_request_reject","payload":{"request_id":"r1","reject_reason":"not-in-call"}}"#
+            ),
+            Some(ServerMessage::JoinRequestReject {
+                request_id: "r1".into(),
+                reason: Some("not-in-call".into())
+            })
+        );
+        assert_eq!(
+            parse(
+                r#"{"type":"join_request_cancel","payload":{"requester_id":"usr_3","request_id":"r1"}}"#
+            ),
+            Some(ServerMessage::JoinRequestCancel {
+                requester_id: "usr_3".into(),
+                request_id: "r1".into()
+            })
+        );
+        let answer: Value = serde_json::from_str(
+            &ClientMessage::JoinRequestAnswer {
+                requester_id: "usr_3".into(),
+                request_id: "r1".into(),
+                accept: false,
+            }
+            .to_json(),
+        )
+        .unwrap();
+        assert_eq!(
+            answer,
+            json!({"type": "join_request_reject", "payload": {"requester_id": "usr_3", "request_id": "r1"}})
         );
     }
 

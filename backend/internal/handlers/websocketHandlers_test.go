@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
@@ -52,5 +53,42 @@ func TestIdleStatusIsSetAndCleared(t *testing.T) {
 	}
 	if idle, _ := isIdle(ctx, rdb, "user"); idle {
 		t.Fatal("idle status was not cleared")
+	}
+}
+
+func TestJoinRequestIsAnsweredOnceFromItsCall(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { rdb.Close() })
+
+	if err := recordJoinRequest(rdb, "asker", "req1", "room-a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := claimJoinRequest(rdb, "asker", "req1", "room-b"); ok {
+		t.Fatal("someone in another call answered the request")
+	}
+	if _, ok := claimJoinRequest(rdb, "asker", "other", "room-a"); ok {
+		t.Fatal("an answer to another request ended this one")
+	}
+	room, ok := claimJoinRequest(rdb, "asker", "req1", "room-a")
+	if !ok || room != "room-a" {
+		t.Fatalf("the answer from the call was refused: %q, %v", room, ok)
+	}
+	if _, ok := claimJoinRequest(rdb, "asker", "req1", "room-a"); ok {
+		t.Fatal("the request was answered twice")
+	}
+}
+
+func TestJoinRequestExpires(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { rdb.Close() })
+
+	if err := recordJoinRequest(rdb, "asker", "req1", "room-a"); err != nil {
+		t.Fatal(err)
+	}
+	mr.FastForward(joinRequestTTL + time.Second)
+	if _, ok := claimJoinRequest(rdb, "asker", "req1", "room-a"); ok {
+		t.Fatal("an expired request was answered")
 	}
 }

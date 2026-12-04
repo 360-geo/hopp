@@ -5,7 +5,8 @@ needs and what isn't UI:
 
 - the backend's REST API (profile, teammates, LiveKit server)
 - the signaling WebSocket (`/api/auth/websocket`), with reconnects and pings
-- calls: ringing, accepting, hanging up, following the desktop app's protocol
+- calls: ringing, accepting, hanging up, following the desktop app's protocol;
+  asking to join a teammate's call, and letting others into ours
 - the call's audio through LiveKit, with the platform's own microphone and
   speaker handling (`PlatformAudio`: the voice-processing unit on iOS)
 
