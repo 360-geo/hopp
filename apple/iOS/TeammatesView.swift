@@ -68,14 +68,11 @@ private struct TeammateRow: View {
         HStack(spacing: 12) {
             Avatar(name: teammate.name)
                 .overlay(alignment: .bottomTrailing) {
-                    Circle()
-                        .fill(statusColor)
-                        .frame(width: 11, height: 11)
-                        .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
+                    PresenceBadge(teammate: teammate, connected: model.connected)
                 }
             VStack(alignment: .leading, spacing: 2) {
                 Text(teammate.name)
-                Text(status).font(.caption).foregroundStyle(.secondary)
+                Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
             Button {
@@ -92,14 +89,6 @@ private struct TeammateRow: View {
 
     /// Without a connection we don't know who's online.
     private var status: String {
-        if !model.connected { return "Unknown" }
-        if !teammate.isActive { return "Offline" }
-        return teammate.isIdle ? "Away" : "Online"
-    }
-
-    private var statusColor: Color {
-        if !model.connected { return .clear }
-        if !teammate.isActive { return .gray }
-        return teammate.isIdle ? .yellow : .green
+        teammate.status(connected: model.connected, me: model.profile?.id, others: model.teammates)
     }
 }

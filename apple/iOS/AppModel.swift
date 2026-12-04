@@ -106,10 +106,7 @@ final class AppModel {
         guard let engine else { return }
         do {
             if profile == nil { profile = try await engine.profile() }
-            teammates = try await engine.teammates().sorted { a, b in
-                if a.isActive != b.isActive { return a.isActive }
-                return a.firstName.localizedCaseInsensitiveCompare(b.firstName) == .orderedAscending
-            }
+            teammates = try await engine.teammates().sortedForList()
             if case .idle = callState {
                 callElsewhere = try await engine.callElsewhere()
             } else {

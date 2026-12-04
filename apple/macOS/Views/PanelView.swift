@@ -213,10 +213,7 @@ private struct TeammateRow: View {
         HStack(spacing: 10) {
             Avatar(name: teammate.name, size: 32)
                 .overlay(alignment: .bottomTrailing) {
-                    Circle()
-                        .fill(statusColor)
-                        .frame(width: 10, height: 10)
-                        .overlay(Circle().stroke(.background, lineWidth: 2))
+                    PresenceBadge(teammate: teammate, connected: model.connected, size: 10)
                 }
             VStack(alignment: .leading, spacing: 1) {
                 Text(teammate.name)
@@ -246,12 +243,6 @@ private struct TeammateRow: View {
     }
 
     private var status: String { model.status(of: teammate) }
-
-    private var statusColor: Color {
-        if !model.connected { return .clear }
-        if !teammate.isActive { return .gray }
-        return teammate.isIdle ? .yellow : .green
-    }
 }
 
 // MARK: - Banners

@@ -151,10 +151,7 @@ final class MacModel {
         guard let engine else { return }
         do {
             if profile == nil { profile = try await engine.profile() }
-            teammates = try await engine.teammates().sorted { a, b in
-                if a.isActive != b.isActive { return a.isActive }
-                return a.firstName.localizedCaseInsensitiveCompare(b.firstName) == .orderedAscending
-            }
+            teammates = try await engine.teammates().sortedForList()
             if case .idle = callState {
                 callElsewhere = try await engine.callElsewhere()
             } else {
@@ -171,16 +168,7 @@ final class MacModel {
 
     /// "In a call with Jan", "In Watercooler with you & Kees", "Away".
     func status(of teammate: Teammate) -> String {
-        if !connected { return "Unknown" }
-        if !teammate.callPeerIds.isEmpty || teammate.callRoom != nil {
-            let names = teammate.callPeerIds.compactMap { id -> String? in
-                id == profile?.id ? "you" : self.teammate(id)?.firstName
-            }
-            let with = names.isEmpty ? "" : " with \(names.formatted(.list(type: .and)))"
-            return (teammate.callRoom.map { "In \($0)" } ?? "In a call") + with
-        }
-        if !teammate.isActive { return "Offline" }
-        return teammate.isIdle ? "Away" : "Online"
+        teammate.status(connected: connected, me: profile?.id, others: teammates)
     }
 
     /// "With Jan", "In Watercooler": who our call elsewhere is with.

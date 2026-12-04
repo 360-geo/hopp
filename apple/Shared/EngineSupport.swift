@@ -15,6 +15,34 @@ final class EngineEvents: EngineListener, @unchecked Sendable {
 
 extension Teammate {
     var name: String { "\(firstName) \(lastName)".trimmingCharacters(in: .whitespaces) }
+
+    var isInCall: Bool { !callPeerIds.isEmpty || callRoom != nil }
+
+    /// "In a call with Jan", "In Watercooler with you & Kees", "Away".
+    /// `me` is our own user id; `others` looks teammates up by id.
+    func status(connected: Bool, me: String?, others: [Teammate]) -> String {
+        if !connected { return "Unknown" }
+        if isInCall {
+            let names = callPeerIds.compactMap { id -> String? in
+                id == me ? "you" : others.first { $0.id == id }?.firstName
+            }
+            let with = names.isEmpty ? "" : " with \(names.formatted(.list(type: .and)))"
+            return (callRoom.map { "In \($0)" } ?? "In a call") + with
+        }
+        if !isActive { return "Offline" }
+        return isIdle ? "Away" : "Online"
+    }
+}
+
+extension [Teammate] {
+    /// In a call first, then online, then offline; by first name within each.
+    func sortedForList() -> [Teammate] {
+        func rank(_ t: Teammate) -> Int { t.isInCall ? 0 : t.isActive ? 1 : 2 }
+        return sorted { a, b in
+            if rank(a) != rank(b) { return rank(a) < rank(b) }
+            return a.firstName.localizedCaseInsensitiveCompare(b.firstName) == .orderedAscending
+        }
+    }
 }
 
 extension Profile {
@@ -84,5 +112,31 @@ struct Avatar: View {
 
     private var initials: String {
         name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
+    }
+}
+
+/// The mark on a teammate's avatar: a phone while they're in a call, else a
+/// dot, green online, yellow away, gray offline. Nothing while we don't know.
+struct PresenceBadge: View {
+    let teammate: Teammate
+    let connected: Bool
+    var size: CGFloat = 11
+
+    var body: some View {
+        if !connected {
+            EmptyView()
+        } else if teammate.isInCall {
+            Image(systemName: "phone.fill")
+                .font(.system(size: size * 0.6, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: size + 4, height: size + 4)
+                .background(Circle().fill(.red))
+                .overlay(Circle().stroke(.background, lineWidth: 2))
+        } else {
+            Circle()
+                .fill(!teammate.isActive ? .gray : teammate.isIdle ? .yellow : .green)
+                .frame(width: size, height: size)
+                .overlay(Circle().stroke(.background, lineWidth: 2))
+        }
     }
 }
