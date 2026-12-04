@@ -243,7 +243,9 @@ jobs:
           releaseName: "${{ github.event.inputs.release_name }} ${{ github.event.inputs.version }}"
           releaseBody: ${{ needs.prepare-notes.outputs.notes }}
           releaseDraft: true
-          prerelease: false
+          # A version with a suffix (v1.4.0-beta.1) is a pre-release: only apps
+          # on the beta channel take it, and it never becomes "Latest".
+          prerelease: ${{ contains(github.event.inputs.version, '-') }}
           includeUpdaterJson: true
           updaterJsonPreferNsis: false
           updaterJsonKeepUniversal: false
