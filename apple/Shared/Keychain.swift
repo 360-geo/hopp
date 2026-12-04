@@ -3,9 +3,17 @@ import Security
 
 /// The sign-in token, kept in the Keychain (this device only).
 enum Keychain {
+    /// The Mac's development build signs in on its own, so signing it out
+    /// doesn't sign out the installed Hopp.
+    #if os(macOS) && DEBUG
+    private static let service = "nl.360geo.hopp.dev"
+    #else
+    private static let service = "nl.360geo.hopp"
+    #endif
+
     private static let query: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "nl.360geo.hopp",
+        kSecAttrService as String: service,
         kSecAttrAccount as String: "token",
     ]
 

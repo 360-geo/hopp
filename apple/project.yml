@@ -175,7 +175,8 @@ targets:
         # Apple silicon only, like the engine and hopp_core.
         ARCHS: arm64
         ENABLE_HARDENED_RUNTIME: YES
-        # Local builds are signed ad hoc; CI signs with 360Geo's certificate.
+        # Release builds are signed ad hoc here; CI signs them with 360GEO's
+        # Developer ID (scripts/sign-mac.sh).
         CODE_SIGN_IDENTITY: "-"
         CODE_SIGN_STYLE: Manual
         ENABLE_USER_SCRIPT_SANDBOXING: NO
@@ -189,3 +190,7 @@ targets:
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: nl.360geo.hopp.dev
           PRODUCT_NAME: Hopp Dev
+          # A developer certificate, not ad hoc, so macOS knows a rebuild as
+          # the same app: its Keychain item and permissions stay granted.
+          CODE_SIGN_IDENTITY: Apple Development
+          DEVELOPMENT_TEAM: AD9N3JU7P5
