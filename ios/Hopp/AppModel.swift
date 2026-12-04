@@ -30,9 +30,11 @@ final class AppModel {
     private var engine: HoppEngine?
     private var engineServer: String?
     private let audio = AudioSession()
+    private let callKit = CallKitBridge()
 
     init() {
         server = UserDefaults.standard.string(forKey: "server") ?? ""
+        callKit.model = self
         if let token = Keychain.token, !server.isEmpty {
             signIn(token: token)
         }
@@ -114,6 +116,11 @@ final class AppModel {
     }
 
     // MARK: Calls
+    // The buttons go through CallKit, which then asks for the `perform…`
+    // below, as it does for its own screen and the car. Without a CallKit
+    // call (iOS refused it), they act directly.
+
+    private static let microphoneNeeded = "Hopp needs the microphone for calls. Allow it in Settings."
 
     func call(_ teammate: Teammate) {
         guard connected else {
@@ -122,35 +129,73 @@ final class AppModel {
         }
         Task {
             guard await AudioSession.microphoneAllowed() else {
-                notice = "Hopp needs the microphone for calls. Allow it in Settings."
+                notice = Self.microphoneNeeded
                 return
             }
+            if await callKit.startCall(to: teammate) { return }
             audio.activate()
             engine?.call(teammateId: teammate.id)
         }
     }
 
     func accept() {
-        Task {
-            guard await AudioSession.microphoneAllowed() else {
-                notice = "Hopp needs the microphone for calls. Allow it in Settings."
-                engine?.reject()
-                return
-            }
-            audio.activate()
-            engine?.accept()
+        if callKit.answer() { return }
+        performAccept { [weak self] picked in
+            if picked { self?.audio.activate() }
         }
     }
 
-    func reject() { engine?.reject() }
+    func reject() {
+        if !callKit.end() { engine?.reject() }
+    }
 
-    func hangUp() { engine?.hangUp() }
+    func hangUp() {
+        if !callKit.end() { engine?.hangUp() }
+    }
 
-    func setMuted(_ muted: Bool) { engine?.setMuted(muted: muted) }
+    func setMuted(_ muted: Bool) {
+        if !callKit.setMuted(muted) { engine?.setMuted(muted: muted) }
+    }
 
     func setSpeaker(_ on: Bool) {
         audio.setSpeaker(on)
         speakerOn = audio.speakerOn
+    }
+
+    // MARK: CallKit asks
+
+    func performCall(teammateId: String) {
+        audio.prepare()
+        engine?.call(teammateId: teammateId)
+    }
+
+    /// Picks up, if the microphone may be used; `done(false)` declines.
+    func performAccept(_ done: @escaping (Bool) -> Void) {
+        Task {
+            guard await AudioSession.microphoneAllowed() else {
+                notice = Self.microphoneNeeded
+                engine?.reject()
+                done(false)
+                return
+            }
+            audio.prepare()
+            engine?.accept()
+            done(true)
+        }
+    }
+
+    func performHangUp() { engine?.hangUp() }
+
+    func performSetMuted(_ muted: Bool) { engine?.setMuted(muted: muted) }
+
+    func audioActivated() {
+        audio.activated()
+        speakerOn = audio.speakerOn
+    }
+
+    func audioDeactivated() {
+        audio.deactivated()
+        speakerOn = false
     }
 
     // MARK: Engine events
@@ -167,7 +212,10 @@ final class AppModel {
         case .callFailed(let failure):
             notice = Self.describe(failure)
             // A call refused on the spot never left idle.
-            if case .idle = callState { audio.deactivate() }
+            if case .idle = callState {
+                callKit.ended()
+                audio.callEnded()
+            }
         case .callEnded:
             break
         case .teammatesChanged:
@@ -186,18 +234,22 @@ final class AppModel {
         callState = state
         switch state {
         case .idle:
-            audio.deactivate()
+            callKit.ended()
+            audio.callEnded()
             speakerOn = false
             participants = []
             callStartedAt = nil
         case .outgoing:
             audio.play(.ringback)
-        case .incoming:
-            audio.ring()
+        case .incoming(let callerId):
+            let name = teammate(callerId)?.name ?? "Teammate"
+            callKit.reportIncoming(from: callerId, name: name)
         case .connecting:
             audio.stopSound()
+            callKit.connecting()
         case .active:
             audio.stopSound()
+            callKit.connected()
             if callStartedAt == nil { callStartedAt = Date() }
         }
     }

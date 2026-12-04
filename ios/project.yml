@@ -24,11 +24,8 @@ targets:
       - path: HoppEngine/hopp_engine.swift
         group: HoppEngine
         optional: true
-      # The desktop app's ringing, for calling out and for being called.
+      # The desktop app's ringing while we call; being called rings through CallKit.
       - path: ../tauri/src-tauri/resources/sounds/ring1.mp3
-        group: Sounds
-        buildPhase: resources
-      - path: ../tauri/src-tauri/resources/sounds/incoming-call.mp3
         group: Sounds
         buildPhase: resources
     dependencies:

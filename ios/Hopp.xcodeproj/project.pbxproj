@@ -13,13 +13,13 @@
 		20EC07E8FD1547D8638B6D98 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E7602FF197CEEAD9E919972F /* Network.framework */; };
 		2FF006B46E6282BB028AA283 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB3AA78E8E85E6B3ED534C91 /* AppModel.swift */; };
 		31437967040E7A862AF13811 /* HoppApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2001657E4ADBCD6F855BD7D5 /* HoppApp.swift */; };
-		3FCACD83C5A0E6A3A5DF450F /* incoming-call.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 6E7B3D4F48DC193CA608BCF4 /* incoming-call.mp3 */; };
 		524D3B3D9FAA1AD053EB3B0C /* CallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81927572AC8F9715EA7AA7FC /* CallView.swift */; };
 		5465C9340346827CCA8A1443 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FC56F5D278647EA3156358C6 /* MetalKit.framework */; };
 		5E44AF0D33FDAE8A554C2614 /* VideoToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CAD7BDFB55BC42C6DDE1A80F /* VideoToolbox.framework */; };
 		63AF69F8DD7B96B5B3AE07FB /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 23470E40A5327952E1301F0B /* QuartzCore.framework */; };
 		84DE5F225A772ED547FFFB61 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1BB821DF3B081341E28309EA /* Metal.framework */; };
 		88339C8651F522503E75DD7D /* GLKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA590739421F6A3C45832BBC /* GLKit.framework */; };
+		9984FCF611037F5B1F7DC420 /* CallKitBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C51CDCD2B51D588E6600552C /* CallKitBridge.swift */; };
 		9DE23E39E07D45676BDFDD7A /* CoreAudio.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DCC3948E7B7B55304E62FDD1 /* CoreAudio.framework */; };
 		AAAA6E606303C62E1250BDE7 /* TeammatesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A2189A128F7BE5A41BA031 /* TeammatesView.swift */; };
 		AAB8E36A155F2DE491BD7255 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 825B5BD622C5F5FDC111AD2A /* CoreGraphics.framework */; };
@@ -43,7 +43,6 @@
 		2F7852C8BB2B111DC42B8D36 /* AudioSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSession.swift; sourceTree = "<group>"; };
 		44684AF704ED27ABFA8BBCB3 /* OpenGLES.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = OpenGLES.framework; path = System/Library/Frameworks/OpenGLES.framework; sourceTree = SDKROOT; };
 		6D670B4D3DDCF94C712F756A /* hopp_engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = hopp_engine.swift; sourceTree = "<group>"; };
-		6E7B3D4F48DC193CA608BCF4 /* incoming-call.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; name = "incoming-call.mp3"; path = "../tauri/src-tauri/resources/sounds/incoming-call.mp3"; sourceTree = "<group>"; };
 		70D1B63C271693B81B005712 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		81927572AC8F9715EA7AA7FC /* CallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallView.swift; sourceTree = "<group>"; };
 		824601AC44B21168F62741E6 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -51,6 +50,7 @@
 		8D80F29345A13BC552720289 /* ring1.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; name = ring1.mp3; path = "../tauri/src-tauri/resources/sounds/ring1.mp3"; sourceTree = "<group>"; };
 		AA872A657A83513BF3239140 /* SignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInView.swift; sourceTree = "<group>"; };
 		BB3AA78E8E85E6B3ED534C91 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		C51CDCD2B51D588E6600552C /* CallKitBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallKitBridge.swift; sourceTree = "<group>"; };
 		CAD7BDFB55BC42C6DDE1A80F /* VideoToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = VideoToolbox.framework; path = System/Library/Frameworks/VideoToolbox.framework; sourceTree = SDKROOT; };
 		CEAC3A4F44E9A74FABA62460 /* HoppEngineFFI.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = HoppEngineFFI.xcframework; path = HoppEngine/HoppEngineFFI.xcframework; sourceTree = "<group>"; };
 		DA590739421F6A3C45832BBC /* GLKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = GLKit.framework; path = System/Library/Frameworks/GLKit.framework; sourceTree = SDKROOT; };
@@ -93,7 +93,6 @@
 		4E9C89E60CF0BBC07A7048EF /* Sounds */ = {
 			isa = PBXGroup;
 			children = (
-				6E7B3D4F48DC193CA608BCF4 /* incoming-call.mp3 */,
 				8D80F29345A13BC552720289 /* ring1.mp3 */,
 			);
 			name = Sounds;
@@ -134,6 +133,7 @@
 			children = (
 				BB3AA78E8E85E6B3ED534C91 /* AppModel.swift */,
 				2F7852C8BB2B111DC42B8D36 /* AudioSession.swift */,
+				C51CDCD2B51D588E6600552C /* CallKitBridge.swift */,
 				81927572AC8F9715EA7AA7FC /* CallView.swift */,
 				2001657E4ADBCD6F855BD7D5 /* HoppApp.swift */,
 				824601AC44B21168F62741E6 /* Info.plist */,
@@ -223,7 +223,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				3FCACD83C5A0E6A3A5DF450F /* incoming-call.mp3 in Resources */,
 				E549509DAB76428D00979A20 /* ring1.mp3 in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -237,6 +236,7 @@
 			files = (
 				2FF006B46E6282BB028AA283 /* AppModel.swift in Sources */,
 				B71DABC1E28C1B84A7BFCE73 /* AudioSession.swift in Sources */,
+				9984FCF611037F5B1F7DC420 /* CallKitBridge.swift in Sources */,
 				524D3B3D9FAA1AD053EB3B0C /* CallView.swift in Sources */,
 				31437967040E7A862AF13811 /* HoppApp.swift in Sources */,
 				12E3BB9F16F9679604C81288 /* Keychain.swift in Sources */,

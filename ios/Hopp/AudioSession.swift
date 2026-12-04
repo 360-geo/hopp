@@ -2,23 +2,26 @@ import AVFoundation
 
 /// The audio session for calls: voice chat (echo cancellation), Bluetooth
 /// headsets and car kits allowed, earpiece unless the speaker is switched on.
-/// Also plays the ringing: ours while we call (where the call will sound, so
-/// the speaker switch works from the start), theirs on the speaker when a
-/// teammate calls (quiet with the ring/silent switch, like a ringtone).
+///
+/// CallKit activates the session for a call (`activated`, `deactivated`);
+/// only when it refused the call does the app activate it itself
+/// (`activate`). Also plays our ringing while we call, where the call will
+/// sound, so the speaker switch works from the start. A teammate's call rings
+/// with the system's ringtone, through CallKit.
 @MainActor
 final class AudioSession {
     private(set) var speakerOn = false
-    private var state = State.off
+    private var active = false
+    /// Activated by the app, not CallKit, so the app deactivates it too.
+    private var ownSession = false
     private var player: AVAudioPlayer?
     private var playing: Sound?
-
-    private enum State { case off, ringtone, call }
+    /// What plays once the session is active.
+    private var wanted: Sound?
 
     enum Sound: String {
         /// We're calling: the desktop app's ringing.
         case ringback = "ring1"
-        /// A teammate is calling us.
-        case incoming = "incoming-call"
     }
 
     init() {
@@ -33,28 +36,50 @@ final class AudioSession {
         }
     }
 
-    /// The call's session, for calling out and for talking.
+    /// Sets the session up for a call, before CallKit activates it.
+    func prepare() {
+        do {
+            try AVAudioSession.sharedInstance()
+                .setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP])
+        } catch {
+            print("audio session: setting up failed: \(error)")
+        }
+    }
+
+    /// Without CallKit: the app activates the session itself.
     func activate() {
-        guard state != .call else { return }
-        stopSound() // their ringing, when we pick up
-        configure(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP])
-        state = .call
+        guard !active else { return }
+        prepare()
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+            ownSession = true
+            activated()
+        } catch {
+            print("audio session: activating failed: \(error)")
+        }
+    }
+
+    /// The session is live: play what waits, keep the speaker as chosen.
+    func activated() {
+        active = true
         if speakerOn { setSpeaker(true) }
+        if let wanted { start(wanted) }
     }
 
-    /// A teammate is calling: their ringing on the speaker.
-    func ring() {
-        guard state == .off else { return }
-        configure(.soloAmbient, mode: .default, options: [])
-        state = .ringtone
-        play(.incoming)
-    }
-
-    func deactivate() {
+    /// CallKit deactivated the session (the call is over).
+    func deactivated() {
+        active = false
         stopSound()
-        guard state != .off else { return }
-        state = .off
         speakerOn = false
+    }
+
+    /// The call is over: stop sounds, and give the session back if it's ours.
+    func callEnded() {
+        stopSound()
+        speakerOn = false
+        guard ownSession else { return }
+        ownSession = false
+        active = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -67,10 +92,22 @@ final class AudioSession {
         }
     }
 
-    /// Plays `sound` over and over until `stopSound`.
+    /// Plays `sound` over and over until `stopSound`, once the session is active.
     func play(_ sound: Sound) {
+        wanted = sound
+        if active { start(sound) }
+    }
+
+    func stopSound() {
+        wanted = nil
+        player?.stop()
+        player = nil
+        playing = nil
+    }
+
+    private func start(_ sound: Sound) {
         guard playing != sound else { return }
-        stopSound()
+        player?.stop()
         guard let url = Bundle.main.url(forResource: sound.rawValue, withExtension: "mp3") else {
             print("audio session: no sound \(sound.rawValue)")
             return
@@ -86,28 +123,8 @@ final class AudioSession {
         }
     }
 
-    func stopSound() {
-        player?.stop()
-        player = nil
-        playing = nil
-    }
-
-    private func configure(
-        _ category: AVAudioSession.Category,
-        mode: AVAudioSession.Mode,
-        options: AVAudioSession.CategoryOptions
-    ) {
-        let session = AVAudioSession.sharedInstance()
-        do {
-            try session.setCategory(category, mode: mode, options: options)
-            try session.setActive(true)
-        } catch {
-            print("audio session: activating failed: \(error)")
-        }
-    }
-
     private func keepSpeaker() {
-        guard state == .call, speakerOn else { return }
+        guard active, speakerOn else { return }
         let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
         if !outputs.contains(where: { $0.portType == .builtInSpeaker }) {
             setSpeaker(true)
