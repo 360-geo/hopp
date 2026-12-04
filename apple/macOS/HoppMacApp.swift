@@ -27,6 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var permissionsWindow: NSWindow?
     private let trayDotView = NSView()
     private var dockWanted: Set<String> = []
+    /// The Mac is shutting down or logging out: quit without asking.
+    private var poweringOff = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -71,6 +73,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.model.wake() }
         }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poweringOff = true }
+        }
         NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification, object: nil, queue: .main
         ) { [weak self] note in
@@ -91,9 +98,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if Permission.missingRequired { showPermissions() }
     }
 
+    /// Clicking the Dock icon (shown while viewing a shared screen) brings
+    /// hopp_core's windows back; without any, the panel.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { showPanel() }
+        guard model.inCall else {
+            if !flag { showPanel() }
+            return true
+        }
+        Task {
+            if await !model.bringCoreWindowsToFront(), !flag { showPanel() }
+        }
         return true
+    }
+
+    /// Quitting hangs up: asks first during a call.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if case .idle = model.callState { return .terminateNow }
+        if poweringOff { return .terminateNow }
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = "Leave the call and quit Hopp?"
+        alert.informativeText = "Your teammates stay in the call without you."
+        alert.addButton(withTitle: "Quit")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+    }
+
+    @objc func showLogs() {
+        NSWorkspace.shared.activateFileViewerSelecting([CoreProcess.logFile])
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -111,6 +143,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// "1.4.0 (3)".
+    static var version: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(short) (\(build))"
+    }
+
     // MARK: Panel
 
     @objc private func statusItemClicked() {
@@ -118,7 +158,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let menu = NSMenu()
             menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
             menu.addItem(withTitle: "Permissions…", action: #selector(showPermissions), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "Show Logs", action: #selector(showLogs), keyEquivalent: "").target = self
             menu.addItem(.separator())
+            menu.addItem(withTitle: "Hopp \(Self.version)", action: nil, keyEquivalent: "").isEnabled = false
             menu.addItem(withTitle: "Quit Hopp", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
             statusItem?.menu = menu
             statusItem?.button?.performClick(nil)

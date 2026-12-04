@@ -467,6 +467,15 @@ final class MacModel {
         core.send(.controllerCursorEnabled(remoteControlOn))
     }
 
+    /// hopp_core's windows (a shared screen, the camera) to the front; false
+    /// if it has none.
+    func bringCoreWindowsToFront() async -> Bool {
+        guard core.isRunning,
+              case .bringWindowsToFrontResult(let any)? = try? await core.request(.bringWindowsToFront)
+        else { return false }
+        return any
+    }
+
     /// Shows the screen a teammate shares, after its window was closed.
     func openSharedScreen() {
         core.send(.openScreenShareWindow)
@@ -814,7 +823,7 @@ final class MacModel {
         case .microphoneAudioLevel(let level):
             micLevel = level
         case .exitRequested:
-            core.send(.callEnd)
+            // Cmd-Q in hopp_core's window; quitting hangs up.
             NSApp.terminate(nil)
         default:
             break

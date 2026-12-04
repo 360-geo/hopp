@@ -136,8 +136,11 @@ struct ConnectionProblem {
     }
 }
 
+/// A teammate's picture, or their initials without one.
 struct Avatar: View {
     let name: String
+    /// Their picture, if they have one.
+    var url: String?
     var size: CGFloat = 40
 
     var body: some View {
@@ -149,6 +152,22 @@ struct Avatar: View {
                     .font(.system(size: size * 0.38, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
             }
+            .overlay {
+                if let picture {
+                    AsyncImage(url: picture) { image in
+                        image.resizable().scaledToFill()
+                    } placeholder: {
+                        Color.clear
+                    }
+                    .frame(width: size, height: size)
+                    .clipShape(Circle())
+                }
+            }
+    }
+
+    private var picture: URL? {
+        guard let url, url.hasPrefix("https://") || url.hasPrefix("http://") else { return nil }
+        return URL(string: url)
     }
 
     private var initials: String {

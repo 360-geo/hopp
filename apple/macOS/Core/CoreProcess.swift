@@ -31,6 +31,12 @@ final class CoreProcess: @unchecked Sendable {
         Bundle.main.url(forAuxiliaryExecutable: "hopp_core")
     }
 
+    /// hopp_core's output, for when something goes wrong in a call.
+    static var logFile: URL {
+        FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Logs/Hopp/hopp_core.log")
+    }
+
     var isRunning: Bool {
         lock.withLock { process?.isRunning == true && socket >= 0 }
     }
@@ -40,8 +46,10 @@ final class CoreProcess: @unchecked Sendable {
         guard let executable = Self.executableURL else {
             throw CoreError(description: "hopp_core is missing from the app")
         }
+        Self.stopOrphans(of: executable)
         let socketPath = (NSTemporaryDirectory() as NSString)
             .appendingPathComponent("core-socket-\(UUID().uuidString.prefix(10))")
+        let logFile = Self.openLogFile()
 
         let process = Process()
         process.executableURL = executable
@@ -54,7 +62,9 @@ final class CoreProcess: @unchecked Sendable {
         process.standardError = output
         output.fileHandleForReading.readabilityHandler = { [log] handle in
             let data = handle.availableData
-            guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return }
+            guard !data.isEmpty else { return }
+            try? logFile?.write(contentsOf: data)
+            guard let text = String(data: data, encoding: .utf8) else { return }
             for line in text.split(separator: "\n") {
                 log.info("\(line, privacy: .public)")
             }
@@ -129,6 +139,40 @@ final class CoreProcess: @unchecked Sendable {
                 try? await Task.sleep(for: timeout)
                 self?.resume(answer, id: id, with: .failure(CoreError(description: "hopp_core didn't answer in time")))
             }
+        }
+    }
+
+    /// The log file, emptied once it passes 10 MB.
+    private static func openLogFile() -> FileHandle? {
+        let url = logFile
+        let manager = FileManager.default
+        try? manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let size = (try? manager.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+        if size > 10 << 20 || !manager.fileExists(atPath: url.path) {
+            manager.createFile(atPath: url.path, contents: nil)
+        }
+        let handle = try? FileHandle(forWritingTo: url)
+        _ = try? handle?.seekToEnd()
+        return handle
+    }
+
+    /// Stops a hopp_core that a crashed Hopp left behind (launchd adopted
+    /// it): it would hold the camera, or a call, until it times out.
+    private static func stopOrphans(of executable: URL) {
+        let count = proc_listallpids(nil, 0)
+        guard count > 0 else { return }
+        var pids = [pid_t](repeating: 0, count: Int(count) * 2)
+        let found = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
+        for pid in pids.prefix(max(found, 0)) where pid > 0 {
+            var info = proc_bsdinfo()
+            guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0,
+                  info.pbi_ppid == 1
+            else { continue }
+            var path = [CChar](repeating: 0, count: 4096)
+            guard proc_pidpath(pid, &path, UInt32(path.count)) > 0,
+                  String(cString: path) == executable.resolvingSymlinksInPath().path
+            else { continue }
+            kill(pid, SIGTERM)
         }
     }
 

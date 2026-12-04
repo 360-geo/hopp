@@ -70,8 +70,10 @@ private struct Header: View {
                 }
                 Button("Settings…") { (NSApp.delegate as? AppDelegate)?.openSettings() }
                 Button("Permissions…") { (NSApp.delegate as? AppDelegate)?.showPermissions() }
+                Button("Show Logs") { (NSApp.delegate as? AppDelegate)?.showLogs() }
                 Button("Sign out") { model.signOut() }
                 Divider()
+                Text("Hopp \(AppDelegate.version)")
                 Button("Quit Hopp") { NSApp.terminate(nil) }
             } label: {
                 Image(systemName: "person.crop.circle")
@@ -223,6 +225,16 @@ private struct CallCard: View {
         model.teammate(id)?.name ?? "Teammate"
     }
 
+    /// The picture of whom the call is with.
+    private var avatarURL: String? {
+        switch model.callState {
+        case .outgoing(let id, _), .asking(let id), .incoming(let id), .connecting(let id), .active(let id, _):
+            model.teammate(id)?.avatarUrl
+        default:
+            nil
+        }
+    }
+
     private func deviceMenu(help: String, @ViewBuilder items: () -> some View) -> some View {
         Menu {
             items()
@@ -261,7 +273,7 @@ private struct CallCard: View {
                 if isRoom {
                     RoomIcon(size: 34)
                 } else {
-                    Avatar(name: name, size: 34)
+                    Avatar(name: name, url: avatarURL, size: 34)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.headline)
@@ -314,7 +326,7 @@ private struct MissedCallsCard: View {
             ForEach(model.missedCalls.reversed()) { missed in
                 let teammate = model.teammate(missed.callerID)
                 HStack(spacing: 8) {
-                    Avatar(name: teammate?.name ?? "?", size: 24)
+                    Avatar(name: teammate?.name ?? "?", url: teammate?.avatarUrl, size: 24)
                     Text(teammate?.name ?? "A teammate").lineLimit(1)
                     Text(missed.at, format: Self.timeFormat(missed.at))
                         .font(.caption)
@@ -373,8 +385,24 @@ private struct ElsewhereCard: View {
 
 private struct TeammateList: View {
     @Environment(MacModel.self) private var model
+    @State private var query = ""
+
+    /// A search field once the list is long.
+    private var searchable: Bool { model.teammates.count > 8 }
+
+    private var shown: [Teammate] {
+        let query = query.trimmingCharacters(in: .whitespaces)
+        guard searchable, !query.isEmpty else { return model.teammates }
+        return model.teammates.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    }
 
     var body: some View {
+        if searchable {
+            TextField("Search teammates", text: $query)
+                .textFieldStyle(.roundedBorder)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
+        }
         if model.teammates.isEmpty {
             Text(model.connected ? "No teammates yet." : "")
                 .font(.callout)
@@ -384,14 +412,14 @@ private struct TeammateList: View {
         } else {
             ScrollView {
                 LazyVStack(spacing: 2) {
-                    ForEach(model.teammates, id: \.id) { teammate in
+                    ForEach(shown, id: \.id) { teammate in
                         TeammateRow(teammate: teammate)
                     }
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 8)
             }
-            .frame(height: min(CGFloat(model.teammates.count) * 50 + 8, 360))
+            .frame(height: min(CGFloat(max(shown.count, 1)) * 50 + 8, 360))
         }
     }
 }
@@ -403,7 +431,7 @@ private struct TeammateRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Avatar(name: teammate.name, size: 32)
+            Avatar(name: teammate.name, url: teammate.avatarUrl, size: 32)
                 .overlay(alignment: .bottomTrailing) {
                     PresenceBadge(teammate: teammate, connected: model.connected, size: 10)
                 }
@@ -774,9 +802,10 @@ struct JoinRequestView: View {
     let request: JoinRequest
 
     var body: some View {
-        let name = model.teammate(request.requesterID)?.name ?? "A teammate"
+        let requester = model.teammate(request.requesterID)
+        let name = requester?.name ?? "A teammate"
         HStack(spacing: 12) {
-            Avatar(name: name, size: 36)
+            Avatar(name: name, url: requester?.avatarUrl, size: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.headline)
                 Text("wants to join your call").font(.caption).foregroundStyle(.secondary)
@@ -817,7 +846,7 @@ struct InviteView: View {
         let inviter = model.teammate(invite.inviterID)
         let name = inviter?.name ?? "A teammate"
         HStack(spacing: 12) {
-            Avatar(name: name, size: 40)
+            Avatar(name: name, url: inviter?.avatarUrl, size: 40)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.headline)
                 Text(inviter.flatMap { model.room(of: $0) }.map { "invites you to \($0.name)" }
@@ -869,7 +898,7 @@ struct IncomingCallView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Avatar(name: name, size: 40)
+            Avatar(name: name, url: model.teammate(callerID)?.avatarUrl, size: 40)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.headline)
                 Text("is calling you").font(.caption).foregroundStyle(.secondary)
