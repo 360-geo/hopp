@@ -175,6 +175,22 @@ pub fn get_all_sounds() -> Vec<(&'static str, SoundConfig)> {
             },
         ),
         (
+            "resources/sounds/participant-left.mp3",
+            SoundConfig {
+                speed: DEFAULT_SPEED,
+                volume: MEDIUM_VOLUME,
+                looped: false,
+            },
+        ),
+        (
+            "resources/sounds/call-ended.mp3",
+            SoundConfig {
+                speed: DEFAULT_SPEED,
+                volume: MEDIUM_VOLUME,
+                looped: false,
+            },
+        ),
+        (
             "resources/sounds/incoming-call.mp3",
             SoundConfig {
                 speed: DEFAULT_SPEED,

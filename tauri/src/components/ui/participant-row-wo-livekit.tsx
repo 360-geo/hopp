@@ -338,6 +338,7 @@ export const ParticipantRow = (props: {
               type: "call_end",
               payload: { participant_id: props.user.id },
             });
+            sounds.unavailable.play();
             toast.error(`${props.user.first_name} didn't answer`, { duration: 1500 });
           },
           // 5 secs more from auto-reject from callee's timeout
@@ -418,6 +419,7 @@ export const ParticipantRow = (props: {
       isInviting ?
         setTimeout(() => {
           cancelInvite();
+          sounds.unavailable.play();
           toast.error(`${props.user.first_name} didn't respond`, { duration: 1500 });
         }, 65_000)
       : undefined;
@@ -520,6 +522,7 @@ export const ParticipantRow = (props: {
               if (isCalling) {
                 callResolvedRef.current = true;
                 sounds.ringing.stop();
+                sounds.callEnded.play();
                 setCalling(null);
                 socketService.send({
                   type: "call_end",

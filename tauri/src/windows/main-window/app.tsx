@@ -301,6 +301,11 @@ function App() {
         // The caller hung up while it was still ringing here.
         const { incomingCallCallerId: ringingCallerId, callTokens: activeCall } = useStore.getState();
         if (ringingCallerId && !activeCall) recordMissedCall(ringingCallerId);
+        if (ringingCallerId || activeCall) {
+          // Their leaving may have just played the shorter sound; this one says it all.
+          sounds.participantLeft.stop();
+          sounds.callEnded.play();
+        }
 
         // Get call info before clearing tokens
         toast.dismiss("call-banner");

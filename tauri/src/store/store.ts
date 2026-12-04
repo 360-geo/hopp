@@ -360,6 +360,7 @@ listen<CoreParticipantState[]>("core_participants_snapshot", (event) => {
   const before = remoteUserIds(callTokens.participants);
   const after = remoteUserIds(event.payload);
   const someoneJoined = [...after].some((id) => !before.has(id));
+  const someoneLeft = [...before].some((id) => !after.has(id));
   if (callTokens.connectingTo && after.has(callTokens.connectingTo)) {
     updates.connectingTo = undefined;
     updates.timeStarted = new Date();
@@ -368,6 +369,8 @@ listen<CoreParticipantState[]>("core_participants_snapshot", (event) => {
   } else if (someoneJoined && callTokens.participants.length > 0) {
     // Not on the first snapshot, which lists whoever was already in the room.
     sounds.callAccepted.play();
+  } else if (someoneLeft) {
+    sounds.participantLeft.play();
   }
 
   if (user) {

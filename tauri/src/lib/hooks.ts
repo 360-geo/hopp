@@ -117,8 +117,7 @@ export function useEndCall() {
       },
     });
 
-    // Play end call sound
-    sounds.callAccepted.play();
+    sounds.callEnded.play();
 
     // Clear call tokens
     if (callTokens.role === ParticipantRole.SHARER) {
