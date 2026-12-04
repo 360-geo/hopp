@@ -27,6 +27,9 @@ private struct SignedInView: View {
             Divider()
             VStack(alignment: .leading, spacing: 10) {
                 NoticeBanner()
+                if let version = model.updater.readyVersion {
+                    UpdateBanner(version: version)
+                }
                 if let problem = model.coreProblem {
                     Banner(title: problem, systemImage: "exclamationmark.triangle.fill", tint: .red)
                 }
@@ -71,6 +74,9 @@ private struct Header: View {
                 Button("Settings…") { (NSApp.delegate as? AppDelegate)?.openSettings() }
                 Button("Permissions…") { (NSApp.delegate as? AppDelegate)?.showPermissions() }
                 Button("Show Logs") { (NSApp.delegate as? AppDelegate)?.showLogs() }
+                if model.updater.canCheck {
+                    Button("Check for Updates…") { model.updater.checkForUpdates() }
+                }
                 Button("Sign out") { model.signOut() }
                 Divider()
                 Text("Hopp \(AppDelegate.version)")
@@ -702,6 +708,26 @@ struct Banner: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
         .background(tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// An update that's downloaded: restart for it now, or it waits for the
+/// call to end (or, without automatic updates, for this button).
+private struct UpdateBanner: View {
+    @Environment(MacModel.self) private var model
+    let version: String
+
+    var body: some View {
+        HStack {
+            Label("Hopp \(version) is ready", systemImage: "arrow.down.circle.fill")
+                .font(.callout)
+            Spacer()
+            Button("Restart") { model.updater.restartToUpdate() }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+        }
+        .padding(10)
+        .background(.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
     }
 }
 

@@ -51,12 +51,22 @@ private struct GeneralSettings: View {
                     Button("Check…") { (NSApp.delegate as? AppDelegate)?.showPermissions() }
                 }
             }
-            Section("Updates") {
+            Section {
                 Toggle("Update automatically", isOn: $settings.automaticUpdates)
                 Picker("Channel", selection: $settings.betaUpdates) {
                     Text("Stable").tag(false)
                     Text("Beta").tag(true)
                 }
+                if model.updater.canCheck {
+                    LabeledContent("Hopp \(AppDelegate.version)") {
+                        Button("Check Now") { model.updater.checkForUpdates() }
+                    }
+                }
+            } header: {
+                Text("Updates")
+            } footer: {
+                Text("Automatic updates install when you're not in a call.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section {
                 TextField("Server", text: $settings.server, prompt: Text(defaultServer))

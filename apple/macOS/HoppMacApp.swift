@@ -124,6 +124,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
     }
 
+    @objc func checkForUpdates() {
+        model.updater.checkForUpdates()
+    }
+
     @objc func showLogs() {
         NSWorkspace.shared.activateFileViewerSelecting([CoreProcess.logFile])
     }
@@ -159,6 +163,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
             menu.addItem(withTitle: "Permissions…", action: #selector(showPermissions), keyEquivalent: "").target = self
             menu.addItem(withTitle: "Show Logs", action: #selector(showLogs), keyEquivalent: "").target = self
+            if model.updater.canCheck {
+                menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
+            }
             menu.addItem(.separator())
             menu.addItem(withTitle: "Hopp \(Self.version)", action: nil, keyEquivalent: "").isEnabled = false
             menu.addItem(withTitle: "Quit Hopp", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")

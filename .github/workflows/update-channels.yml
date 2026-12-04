@@ -1,9 +1,11 @@
 name: "Update channels"
 
-# The beta channel's update feed. The `beta-channel` release holds a copy of
-# latest.json from the newest published release, pre-releases included, and
-# apps on the beta channel read it from there. The stable channel needs
-# nothing: it reads releases/latest directly.
+# The beta channel's update feeds. The `beta-channel` release holds copies of
+# the newest published release's feeds, pre-releases included, and apps on
+# the beta channel read them from there: appcast.xml for the Mac app
+# (Sparkle), latest.json for the Tauri app it replaces, which installs the
+# Mac app over itself from it. The stable channel needs nothing: it reads
+# releases/latest directly.
 
 on:
   release:
@@ -56,10 +58,10 @@ jobs:
         shell: bash
         run: |
           mkdir feed
-          gh release download "${{ steps.newest.outputs.tag }}" --pattern latest.json --dir feed
+          gh release download "${{ steps.newest.outputs.tag }}" --pattern latest.json --pattern appcast.xml --dir feed
           if ! gh release view beta-channel >/dev/null 2>&1; then
             gh release create beta-channel --prerelease --title "Beta channel" \
-              --notes "Update feed for Hopp's beta channel: latest.json from the newest release, pre-releases included. Kept up to date by the Update channels workflow; not a release to download."
+              --notes "Update feeds for Hopp's beta channel: appcast.xml and latest.json from the newest release, pre-releases included. Kept up to date by the Update channels workflow; not a release to download."
           fi
-          gh release upload beta-channel feed/latest.json --clobber
+          gh release upload beta-channel feed/* --clobber
           echo "Beta channel now serves ${{ steps.newest.outputs.tag }}"

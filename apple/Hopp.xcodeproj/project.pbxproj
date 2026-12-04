@@ -46,8 +46,10 @@
 		AAB8E36A155F2DE491BD7255 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 825B5BD622C5F5FDC111AD2A /* CoreGraphics.framework */; };
 		B2FB9D9B062165EECDCC5A4B /* HoppEngineFFI.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = CEAC3A4F44E9A74FABA62460 /* HoppEngineFFI.xcframework */; };
 		B8811F8E1488B54FEDF6EE87 /* hopp_engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D670B4D3DDCF94C712F756A /* hopp_engine.swift */; };
+		C241C73B6E9658FB123E2AF6 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 774C3EACF57DE6E5B379D92F /* Sparkle */; };
 		C59DE0F422EED76DEF11F16C /* CoreMedia.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DC37297BADF00D136256D205 /* CoreMedia.framework */; };
 		CB3EAD0CE54A6C2160437622 /* hopp_engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D670B4D3DDCF94C712F756A /* hopp_engine.swift */; };
+		CDF909FED47134F4F6421171 /* Updater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 243EEFB730F7B019C2C7B555 /* Updater.swift */; };
 		D352A4F105C906D06B43A473 /* Sounds.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A96CD77E41F2231CF15DD9 /* Sounds.swift */; };
 		D71EBB3E5AFE5C86DF6D65A9 /* HoppApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B008A1A7A52D436F21CA6D59 /* HoppApp.swift */; };
 		D7921E1909C18B13C44459E6 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F449BC330B4319A4118177AB /* Security.framework */; };
@@ -74,6 +76,7 @@
 		202D0141D9999895C23602A6 /* HoppMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoppMacApp.swift; sourceTree = "<group>"; };
 		20F0D105A965DC769F3DC9E0 /* CoreMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreMessage.swift; sourceTree = "<group>"; };
 		23470E40A5327952E1301F0B /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		243EEFB730F7B019C2C7B555 /* Updater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updater.swift; sourceTree = "<group>"; };
 		326623C3CAF1E5F4C22374F8 /* EngineSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineSupport.swift; sourceTree = "<group>"; };
 		44684AF704ED27ABFA8BBCB3 /* OpenGLES.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = OpenGLES.framework; path = System/Library/Frameworks/OpenGLES.framework; sourceTree = SDKROOT; };
 		498AF9A465094311ACCA654B /* MacModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacModel.swift; sourceTree = "<group>"; };
@@ -129,6 +132,7 @@
 				B2FB9D9B062165EECDCC5A4B /* HoppEngineFFI.xcframework in Frameworks */,
 				9672C78D0E29582F0D75DD79 /* Security.framework in Frameworks */,
 				84D7FC11067329D234836857 /* SystemConfiguration.framework in Frameworks */,
+				C241C73B6E9658FB123E2AF6 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -186,6 +190,7 @@
 				59B5FFF33E9F3BCF7AF80313 /* Notifier.swift */,
 				A45BE8E5C394F2553203D0F4 /* Panels.swift */,
 				C8A96CD77E41F2231CF15DD9 /* Sounds.swift */,
+				243EEFB730F7B019C2C7B555 /* Updater.swift */,
 				5F62AC0E60A5974151E185C8 /* Core */,
 				C194067CDAB81DCE86123A23 /* Resources */,
 				72F355F96ADDB51BFAFC084B /* Views */,
@@ -334,6 +339,7 @@
 			);
 			name = HoppMac;
 			packageProductDependencies = (
+				774C3EACF57DE6E5B379D92F /* Sparkle */,
 			);
 			productName = HoppMac;
 			productReference = B9CFC9E9A0A10B9B58EAA4F9 /* HoppMac.app */;
@@ -365,6 +371,9 @@
 			);
 			mainGroup = 764FDFB3896AF9C1DED41994;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				205001B4187B2223F7E6833F /* XCRemoteSwiftPackageReference "Sparkle" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 64B214064ABAD151DDC90D8C /* Products */;
 			projectDirPath = "";
@@ -463,6 +472,7 @@
 				29C1299EC00B06D01D9FA7CD /* PermissionsView.swift in Sources */,
 				ECDCCECFDEEB95E96BF32923 /* SettingsView.swift in Sources */,
 				D352A4F105C906D06B43A473 /* Sounds.swift in Sources */,
+				CDF909FED47134F4F6421171 /* Updater.swift in Sources */,
 				CB3EAD0CE54A6C2160437622 /* hopp_engine.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -540,6 +550,7 @@
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				EXECUTABLE_NAME = hopp;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"\"HoppEngine\"",
@@ -556,6 +567,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = nl.360geo.hopp;
 				PRODUCT_NAME = Hopp;
 				SDKROOT = macosx;
+				SPARKLE_PUBLIC_KEY = "";
 			};
 			name = Release;
 		};
@@ -690,6 +702,7 @@
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				EXECUTABLE_NAME = hopp;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"\"HoppEngine\"",
@@ -706,6 +719,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = nl.360geo.hopp.dev;
 				PRODUCT_NAME = "Hopp Dev";
 				SDKROOT = macosx;
+				SPARKLE_PUBLIC_KEY = "";
 			};
 			name = Debug;
 		};
@@ -740,6 +754,25 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		205001B4187B2223F7E6833F /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.10.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		774C3EACF57DE6E5B379D92F /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 205001B4187B2223F7E6833F /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 81680F9FA0CE33B60627493B /* Project object */;
 }

@@ -9,6 +9,11 @@ options:
     iOS: "17.0"
     macOS: "14.0"
   createIntermediateGroups: true
+packages:
+  # The Mac app's updates.
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: "2.10.0"
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -116,6 +121,7 @@ targets:
         embed: false
       - sdk: Security.framework
       - sdk: SystemConfiguration.framework
+      - package: Sparkle
     postBuildScripts:
       - name: Embed hopp_core
         script: '"$SRCROOT/macOS/embed-core.sh"'
@@ -141,6 +147,11 @@ targets:
         # The server the app signs in to unless Settings name another; CI
         # sets it, so it stays out of the open-source code.
         HoppServer: $(HOPP_SERVER)
+        # Updates (Updater.swift): the feed the beta setting doesn't change,
+        # and the key updates are signed with. Without the key, no updates.
+        SUFeedURL: https://github.com/360-geo/hopp/releases/latest/download/appcast.xml
+        SUPublicEDKey: $(SPARKLE_PUBLIC_KEY)
+        SUScheduledCheckInterval: 14400
     # XcodeGen writes this file from the properties here: edit them, not it.
     entitlements:
       path: macOS/Hopp.entitlements
@@ -155,6 +166,12 @@ targets:
         # (screen recording, accessibility, microphone) and the login item.
         PRODUCT_BUNDLE_IDENTIFIER: nl.360geo.hopp
         PRODUCT_NAME: Hopp
+        # The Tauri app's executable was `hopp`; its updater relaunches that
+        # path after installing this app over it.
+        EXECUTABLE_NAME: hopp
+        # Sparkle's EdDSA public key, which generate_keys prints; the release
+        # workflow signs updates with the private half.
+        SPARKLE_PUBLIC_KEY: ""
         ENABLE_HARDENED_RUNTIME: YES
         # Local builds are signed ad hoc; CI signs with 360Geo's certificate.
         CODE_SIGN_IDENTITY: "-"

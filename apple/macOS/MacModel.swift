@@ -98,6 +98,15 @@ final class MacModel {
     let core = CoreProcess()
     private let sounds = Sounds()
     let notifier = Notifier()
+    @ObservationIgnored private(set) lazy var updater: Updater = {
+        let updater = Updater(settings: settings)
+        updater.canRestart = { [weak self] in
+            guard let self else { return true }
+            if case .idle = self.callState { return true }
+            return false
+        }
+        return updater
+    }()
     private var aloneReminder: Task<Void, Never>?
     /// hopp_core is in a call we asked it to join.
     private var coreInCall = false
@@ -126,6 +135,8 @@ final class MacModel {
         core.onEvent = { [weak self] message in self?.handle(message) }
         core.onExit = { [weak self] status in self?.coreExited(status) }
         watchCoreSettings()
+        watchUpdateSettings()
+        _ = updater
         Task { await startCore() }
         if let token = Keychain.token, !server.isEmpty {
             signIn(token: token)
@@ -641,6 +652,7 @@ final class MacModel {
             hotKeys.unregisterAll()
             onDockIconWanted?(false)
             Task { await refresh() }
+            if before != .idle { updater.callEnded() }
         case .outgoing(_, let ringing):
             callElsewhere = nil
             // Ring only once their apps do (`call_ringing`).
@@ -936,6 +948,18 @@ final class MacModel {
         if changed(\.sharerDrawPersist), old != nil { core.send(.sharerDrawPersistChanged(now.sharerDrawPersist)) }
         if changed(\.lastMode), let mode = now.lastMode { core.send(.lastModeChanged(mode)) }
         lastCoreSettings = now
+    }
+
+    /// Follows the update settings, and tells the updater.
+    private func watchUpdateSettings() {
+        withObservationTracking {
+            _ = (settings.automaticUpdates, settings.betaUpdates)
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.updater.settingsChanged()
+                self?.watchUpdateSettings()
+            }
+        }
     }
 
     /// Follows the settings, and passes hopp_core what changed.

@@ -47,5 +47,11 @@
 	<string>Hopp uses the camera when you turn it on in a call.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Hopp uses the microphone for calls with your teammates.</string>
+	<key>SUFeedURL</key>
+	<string>https://github.com/360-geo/hopp/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>$(SPARKLE_PUBLIC_KEY)</string>
+	<key>SUScheduledCheckInterval</key>
+	<integer>14400</integer>
 </dict>
 </plist>
