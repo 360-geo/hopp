@@ -24,6 +24,8 @@
 	<string>$(HOPP_SERVER)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSCameraUsageDescription</key>
+	<string>Hopp's calls are audio only; it doesn't turn on your camera.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Hopp uses the microphone for calls with your teammates.</string>
 	<key>UIBackgroundModes</key>
