@@ -1,0 +1,151 @@
+# XcodeGen spec for Hopp's Apple apps: the iPhone app (iOS/) and the Mac app
+# (macOS/), which share Shared/ and the Rust engine. After changing it,
+# regenerate the project with `xcodegen generate` in this folder
+# (brew install xcodegen). Build the engine first: ../engine/scripts/build-apple.sh
+name: Hopp
+options:
+  bundleIdPrefix: nl.360geo
+  deploymentTarget:
+    iOS: "17.0"
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Hopp:
+    type: application
+    platform: iOS
+    sources:
+      - path: iOS
+      - path: Shared
+      # Built by ../engine/scripts/build-apple.sh, not checked in.
+      - path: HoppEngine/hopp_engine.swift
+        group: HoppEngine
+        optional: true
+      # The desktop app's ringing while we call; being called rings through CallKit.
+      - path: ../tauri/src-tauri/resources/sounds/ring1.mp3
+        group: Sounds
+        buildPhase: resources
+    dependencies:
+      - framework: HoppEngine/HoppEngineFFI.xcframework
+        embed: false
+      # What libwebrtc and the engine's TLS need (webrtc-sys/build.rs lists them).
+      - sdk: AVFoundation.framework
+      - sdk: AudioToolbox.framework
+      - sdk: CoreAudio.framework
+      - sdk: CoreGraphics.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreVideo.framework
+      - sdk: GLKit.framework
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: Network.framework
+      - sdk: OpenGLES.framework
+      - sdk: QuartzCore.framework
+      - sdk: Security.framework
+      - sdk: VideoToolbox.framework
+    info:
+      path: iOS/Info.plist
+      properties:
+        CFBundleDisplayName: Hopp
+        NSMicrophoneUsageDescription: Hopp uses the microphone for calls with your teammates.
+        # Keep the call going with the screen locked.
+        UIBackgroundModes: [audio, voip]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: nl.360geo.hopp.ios
+        TARGETED_DEVICE_FAMILY: "1"
+        # Signs builds for a real iPhone; the simulator doesn't need it.
+        DEVELOPMENT_TEAM: D9ZPA444X4
+        # libwebrtc's Objective-C categories only load with -ObjC; it's C++ inside.
+        OTHER_LDFLAGS: ["-ObjC", "-lc++"]
+        DEAD_CODE_STRIPPING: YES
+        GENERATE_INFOPLIST_FILE: NO
+
+  HoppMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: macOS
+        excludes: ["embed-core.sh"]
+      - path: Shared
+      - path: HoppEngine/hopp_engine.swift
+        group: HoppEngine
+        optional: true
+      - path: ../tauri/src-tauri/resources/sounds/ring1.mp3
+        group: Sounds
+        buildPhase: resources
+      - path: ../tauri/src-tauri/resources/sounds/incoming-call.mp3
+        group: Sounds
+        buildPhase: resources
+      - path: ../tauri/src-tauri/resources/sounds/bubble-pop.mp3
+        group: Sounds
+        buildPhase: resources
+      - path: ../tauri/src-tauri/resources/sounds/rejected.mp3
+        group: Sounds
+        buildPhase: resources
+      - path: ../tauri/src-tauri/resources/sounds/participant-left.mp3
+        group: Sounds
+        buildPhase: resources
+      - path: ../tauri/src-tauri/resources/sounds/call-ended.mp3
+        group: Sounds
+        buildPhase: resources
+      - path: ../tauri/src-tauri/resources/tray-icons/tray-dark-default.png
+        group: Resources
+        buildPhase: resources
+      - path: ../tauri/src-tauri/icons/icon.icns
+        group: Resources
+        buildPhase: resources
+    dependencies:
+      # The signalling-only slice: no LiveKit, no WebRTC.
+      - framework: HoppEngine/HoppEngineFFI.xcframework
+        embed: false
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+    postBuildScripts:
+      - name: Embed hopp_core
+        script: '"$SRCROOT/macOS/embed-core.sh"'
+        basedOnDependencyAnalysis: false
+    info:
+      path: macOS/Info.plist
+      properties:
+        CFBundleName: Hopp
+        CFBundleDisplayName: Hopp
+        CFBundleIconFile: icon
+        LSApplicationCategoryType: public.app-category.developer-tools
+        # A menu bar app: no Dock icon unless a window wants one.
+        LSUIElement: true
+        NSAppSleepDisabled: true
+        NSMicrophoneUsageDescription: Hopp uses the microphone for calls with your teammates.
+        NSCameraUsageDescription: Hopp uses the camera when you turn it on in a call.
+        NSAppleEventsUsageDescription: Hopp controls your computer when you let your pair do so.
+        CFBundleURLTypes:
+          - CFBundleURLName: nl.360geo.hopp
+            CFBundleURLSchemes: [hopp]
+        # The server the app signs in to unless Settings name another; CI
+        # sets it, so it stays out of the open-source code.
+        HoppServer: $(HOPP_SERVER)
+    entitlements:
+      path: macOS/Hopp.entitlements
+    settings:
+      base:
+        # The same identity as the Tauri app, so macOS keeps its permissions
+        # (screen recording, accessibility, microphone) and the login item.
+        PRODUCT_BUNDLE_IDENTIFIER: nl.360geo.hopp
+        PRODUCT_NAME: Hopp
+        HOPP_SERVER: ""
+        ENABLE_HARDENED_RUNTIME: YES
+        # Local builds are signed ad hoc; CI signs with 360Geo's certificate.
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        OTHER_LDFLAGS: ["-lc++"]
+        DEAD_CODE_STRIPPING: YES
+        GENERATE_INFOPLIST_FILE: NO
+        COMBINE_HIDPI_IMAGES: YES

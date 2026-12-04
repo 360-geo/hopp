@@ -50,7 +50,7 @@ final class AppModel {
     private func currentEngine() throws -> HoppEngine {
         let server = server.trimmingCharacters(in: .whitespacesAndNewlines)
         if let engine, engineServer == server { return engine }
-        let listener = Listener { [weak self] event in
+        let listener = EngineEvents { [weak self] event in
             Task { @MainActor in self?.handle(event) }
         }
         let engine = try HoppEngine(server: server, listener: listener)
@@ -140,7 +140,7 @@ final class AppModel {
 
     func call(_ teammate: Teammate) {
         guard connected else {
-            notice = Self.describe(.notConnected)
+            notice = CallFailure.notConnected.message
             return
         }
         Task {
@@ -262,7 +262,7 @@ final class AppModel {
         case .callStateChanged(let state):
             callStateChanged(to: state)
         case .callFailed(let failure):
-            notice = Self.describe(failure)
+            notice = failure.message
             // A call refused on the spot never left idle.
             if case .idle = callState {
                 callKit.ended()
@@ -282,6 +282,8 @@ final class AppModel {
             notice = "Your session expired. Sign in again."
         case .serverError(let message):
             notice = message
+        case .joinCall:
+            break // only with external media, as on the Mac
         }
     }
 
@@ -309,34 +311,4 @@ final class AppModel {
             if callStartedAt == nil { callStartedAt = Date() }
         }
     }
-
-    private static func describe(_ failure: CallFailure) -> String {
-        switch failure {
-        case .notConnected: return "No connection to the Hopp server, so the call can't go through."
-        case .offline: return "They're offline."
-        case .rejected: return "They declined the call."
-        case .busy: return "They're in another call."
-        case .alreadyCalling: return "Already calling them."
-        case .trialEnded: return "The trial has ended."
-        case .noAnswer: return "No answer."
-        case .media(let message): return "The call failed: \(message)"
-        }
-    }
-}
-
-/// Hands the engine's events (which arrive on its own threads) to the model.
-private final class Listener: EngineListener, @unchecked Sendable {
-    private let handler: @Sendable (EngineEvent) -> Void
-
-    init(_ handler: @escaping @Sendable (EngineEvent) -> Void) {
-        self.handler = handler
-    }
-
-    func onEvent(event: EngineEvent) {
-        handler(event)
-    }
-}
-
-extension Teammate {
-    var name: String { "\(firstName) \(lastName)".trimmingCharacters(in: .whitespaces) }
 }

@@ -1,0 +1,145 @@
+import AppKit
+import SwiftUI
+
+@main
+struct HoppMacApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
+    var body: some Scene {
+        Settings {
+            SettingsView()
+                .environment(appDelegate.model)
+        }
+    }
+}
+
+/// A menu bar app: the status item opens the panel with teammates and the
+/// call; an incoming call shows a panel of its own. The Dock icon shows only
+/// while a window wants it (Settings, a teammate's shared screen).
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let model = MacModel()
+    private var statusItem: NSStatusItem?
+    private var panel: MenuBarPanel?
+    private var incomingPanel: IncomingCallPanel?
+    private var dockWanted: Set<String> = []
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = item.button {
+            let image = NSImage(named: "tray-dark-default")
+            image?.size = NSSize(width: 18, height: 18)
+            image?.isTemplate = true
+            button.image = image
+            button.target = self
+            button.action = #selector(statusItemClicked)
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+        statusItem = item
+
+        panel = MenuBarPanel(rootView: PanelView().environment(model))
+        model.onIncomingCall = { [weak self] caller, callerID in
+            self?.incomingCall(caller: caller, callerID: callerID)
+        }
+        model.onDockIconWanted = { [weak self] wanted in
+            self?.wantDockIcon(wanted, for: "viewer")
+        }
+
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.model.wake() }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let window = note.object as? NSWindow else { return }
+            MainActor.assumeIsolated {
+                if window.identifier?.rawValue.contains("Settings") == true
+                    || window.title.contains("Settings") {
+                    self?.wantDockIcon(false, for: "settings")
+                }
+            }
+        }
+
+        if !model.isSignedIn { showPanel() }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { showPanel() }
+        return true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        model.hangUp()
+        model.core.stop()
+    }
+
+    /// `hopp:///authenticate?token=…` from the browser, among others.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where url.scheme == "hopp" {
+            if url.path.hasPrefix("/authenticate") || url.host == "authenticate" {
+                model.signIn(callbackURL: url)
+                showPanel()
+            }
+        }
+    }
+
+    // MARK: Panel
+
+    @objc private func statusItemClicked() {
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            let menu = NSMenu()
+            menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "Quit Hopp", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            statusItem?.menu = menu
+            statusItem?.button?.performClick(nil)
+            statusItem?.menu = nil
+            return
+        }
+        if panel?.isVisible == true {
+            panel?.orderOut(nil)
+        } else {
+            showPanel()
+        }
+    }
+
+    func showPanel() {
+        guard let panel, let button = statusItem?.button, let window = button.window else { return }
+        model.wake()
+        let buttonFrame = window.convertToScreen(button.convert(button.bounds, to: nil))
+        panel.show(below: buttonFrame)
+    }
+
+    @objc func openSettings() {
+        wantDockIcon(true, for: "settings")
+        NSApp.activate()
+        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+    }
+
+    // MARK: Incoming calls
+
+    private func incomingCall(caller: Teammate?, callerID: String?) {
+        guard let callerID else {
+            incomingPanel?.orderOut(nil)
+            incomingPanel = nil
+            return
+        }
+        let panel = IncomingCallPanel(
+            rootView: IncomingCallView(name: caller?.name ?? "A teammate", callerID: callerID).environment(model)
+        )
+        incomingPanel?.orderOut(nil)
+        incomingPanel = panel
+        panel.showInCorner()
+    }
+
+    // MARK: Dock icon
+
+    private func wantDockIcon(_ wanted: Bool, for reason: String) {
+        if wanted { dockWanted.insert(reason) } else { dockWanted.remove(reason) }
+        NSApp.setActivationPolicy(dockWanted.isEmpty ? .accessory : .regular)
+    }
+}

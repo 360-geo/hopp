@@ -35,6 +35,6 @@ CLAUDE.md
 
 # Native apps
 engine/target/
-ios/build/
-ios/HoppEngine/
+apple/build/
+apple/HoppEngine/
 xcuserdata/

@@ -9,15 +9,20 @@ needs and what isn't UI:
 - the call's audio through LiveKit, with the platform's own microphone and
   speaker handling (`PlatformAudio`: the voice-processing unit on iOS)
 
+The Mac app runs a call's media in hopp_core instead, as the desktop app
+always did: its engine is built without the `media` feature and made with
+`HoppEngine::with_external_media`, which hands the app the call's tokens
+(`EngineEvent::JoinCall`).
+
 The apps reach it through bindings that [UniFFI](https://mozilla.github.io/uniffi-rs/)
-generates: Swift now (`../ios`), Kotlin later for Android. See `src/lib.rs`
+generates: Swift now (`../apple`, iPhone and Mac), Kotlin later for Android. See `src/lib.rs`
 for the API: `HoppEngine`, `EngineListener`, `CallState`.
 
 ## Building
 
 ```sh
-scripts/build-ios.sh          # XCFramework + Swift bindings into ../ios/HoppEngine
-scripts/build-ios.sh --debug  # faster, for the simulator
+scripts/build-apple.sh          # XCFramework (iPhone, simulator, Mac) + Swift bindings into ../apple/HoppEngine
+scripts/build-apple.sh --debug  # faster, for the simulator
 ```
 
 Needs Xcode (for the iOS SDK). libwebrtc comes prebuilt from the

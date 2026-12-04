@@ -1,0 +1,564 @@
+import AppKit
+import Foundation
+import Observation
+import os
+
+/// The Mac app's state. The shared engine signals (who's online, ringing,
+/// accepting, hanging up); hopp_core runs the call itself, as it did under
+/// the Tauri app: the engine asks the app to join (`joinCall`), the app has
+/// hopp_core do it and reports back.
+@MainActor
+@Observable
+final class MacModel {
+    let settings = MacSettings()
+
+    private(set) var isSignedIn = false
+    private(set) var connection: ConnectionState = .signedOut
+    var connected: Bool {
+        if case .connected = connection { return true }
+        return false
+    }
+    private(set) var profile: Profile?
+    private(set) var teammates: [Teammate] = []
+    private(set) var callState: CallState = .idle
+    /// Our call on another device, which this Mac can take over.
+    private(set) var callElsewhere: CallElsewhere?
+
+    // The call as hopp_core sees it.
+    /// The others in the call, by what hopp_core reports.
+    private(set) var others: [CoreParticipant] = []
+    private(set) var micMuted = false
+    private(set) var cameraOn = false
+    private(set) var sharingScreen = false
+    private(set) var callStartedAt: Date?
+
+    /// hopp_core isn't running, and why; calls can't work meanwhile.
+    private(set) var coreProblem: String?
+    /// A message to show once, such as why a call didn't go through.
+    var notice: String?
+
+    private let log = Logger(subsystem: "nl.360geo.hopp", category: "app")
+    private var engine: HoppEngine?
+    private var engineServer: String?
+    let core = CoreProcess()
+    private let sounds = Sounds()
+    /// hopp_core is in a call we asked it to join.
+    private var coreInCall = false
+    private var livekitURLSent: String?
+    private var lastCoreSettings: CoreSettings?
+    private var lastCoreRestart: Date?
+    private var callActivity: NSObjectProtocol?
+    private var refreshTimer: Timer?
+
+    /// Shows or hides the incoming-call panel.
+    var onIncomingCall: ((_ caller: Teammate?, _ callerID: String?) -> Void)?
+    /// The Dock icon: shown while viewing a teammate's screen, as Settings say.
+    var onDockIconWanted: ((Bool) -> Void)?
+
+    init() {
+        core.onEvent = { [weak self] message in self?.handle(message) }
+        core.onExit = { [weak self] status in self?.coreExited(status) }
+        watchCoreSettings()
+        Task { await startCore() }
+        if let token = Keychain.token, !server.isEmpty {
+            signIn(token: token)
+        }
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isSignedIn else { return }
+                Task { await self.refresh() }
+            }
+        }
+    }
+
+    /// The backend: the one in Settings, or the one the app was built for.
+    var server: String {
+        let chosen = settings.server.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !chosen.isEmpty { return chosen }
+        return (Bundle.main.object(forInfoDictionaryKey: "HoppServer") as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: Signing in
+
+    private func currentEngine() throws -> HoppEngine {
+        let server = server
+        if let engine, engineServer == server { return engine }
+        let listener = EngineEvents { [weak self] event in
+            Task { @MainActor in self?.handle(event) }
+        }
+        let engine = try HoppEngine.withExternalMedia(server: server, listener: listener)
+        self.engine = engine
+        engineServer = server
+        return engine
+    }
+
+    func loginURL() throws -> URL {
+        guard let url = URL(string: try currentEngine().loginUrl()) else { throw URLError(.badURL) }
+        return url
+    }
+
+    func signIn(callbackURL: URL) {
+        guard let token = tokenFromCallbackUrl(url: callbackURL.absoluteString) else {
+            notice = "The sign-in didn't return a token."
+            return
+        }
+        signIn(token: token)
+    }
+
+    func signIn(token: String) {
+        let token = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else { return }
+        do {
+            let engine = try currentEngine()
+            Keychain.token = token
+            engine.setToken(token: token)
+            isSignedIn = true
+            Task { await refresh() }
+        } catch {
+            notice = "Can't use this server: \(error)"
+        }
+    }
+
+    func signOut() {
+        engine?.setToken(token: nil)
+        Keychain.token = nil
+        isSignedIn = false
+        profile = nil
+        teammates = []
+        callElsewhere = nil
+    }
+
+    /// After sleep, or when the panel opens: reconnect without waiting.
+    func wake() {
+        engine?.reconnectIfNeeded()
+        if isSignedIn { Task { await refresh() } }
+    }
+
+    // MARK: Teammates
+
+    func refresh() async {
+        guard let engine else { return }
+        do {
+            if profile == nil { profile = try await engine.profile() }
+            teammates = try await engine.teammates().sorted { a, b in
+                if a.isActive != b.isActive { return a.isActive }
+                return a.firstName.localizedCaseInsensitiveCompare(b.firstName) == .orderedAscending
+            }
+            if case .idle = callState {
+                callElsewhere = try await engine.callElsewhere()
+            } else {
+                callElsewhere = nil
+            }
+        } catch {
+            log.error("refresh failed: \(error, privacy: .public)")
+        }
+    }
+
+    func teammate(_ id: String) -> Teammate? {
+        teammates.first { $0.id == id }
+    }
+
+    /// "With Jan", "In Watercooler": who our call elsewhere is with.
+    func describe(_ call: CallElsewhere) -> String {
+        if let room = call.roomName { return "In \(room)" }
+        let names = call.peerIds.compactMap { teammate($0)?.firstName }
+        return names.isEmpty ? "In a call" : "With \(names.formatted(.list(type: .and)))"
+    }
+
+    // MARK: Calls
+
+    func call(_ teammate: Teammate) {
+        guard connected else {
+            notice = CallFailure.notConnected.message
+            return
+        }
+        guard core.isRunning else {
+            notice = coreProblem ?? "Hopp's call engine isn't running."
+            return
+        }
+        engine?.call(teammateId: teammate.id)
+    }
+
+    func accept() { engine?.accept() }
+    func reject() { engine?.reject() }
+    func hangUp() { engine?.hangUp() }
+
+    func takeOverCall() {
+        guard connected, callElsewhere != nil else { return }
+        callElsewhere = nil
+        Task {
+            do {
+                try await engine?.takeOverCall()
+            } catch {
+                notice = "Couldn't take over the call: \(error)"
+                await refresh()
+            }
+        }
+    }
+
+    func toggleMute() {
+        core.send(micMuted ? .unmuteAudio : .muteAudio)
+    }
+
+    func toggleScreenShare() {
+        if sharingScreen {
+            core.send(.stopScreenshare)
+        } else {
+            core.send(.controllerCursorEnabled(settings.remoteControl))
+            core.send(.getAvailableContent)
+        }
+    }
+
+    func toggleCamera() {
+        if cameraOn {
+            core.send(.stopCamera)
+            return
+        }
+        Task {
+            do {
+                let answer = try await core.request(.startCamera(deviceName: settings.lastUsedCamera))
+                if case .startCameraResult(.failure(let error)) = answer {
+                    notice = "The camera didn't start: \(error)"
+                }
+            } catch {
+                notice = "The camera didn't start: \(error)"
+            }
+        }
+    }
+
+    // MARK: Engine events
+
+    private func handle(_ event: EngineEvent) {
+        switch event {
+        case .connectionChanged(let state):
+            let wasConnected = connected
+            connection = state
+            if connected, !wasConnected { Task { await refresh() } }
+        case .callStateChanged(let state):
+            callStateChanged(to: state)
+        case .callFailed(let failure):
+            sounds.play(.unavailable)
+            notice = failure.message
+        case .callEnded:
+            sounds.play(.callEnded)
+        case .callMovedElsewhere:
+            notice = "Your call continues on your other device."
+            Task { await refresh() }
+        case .teammatesChanged:
+            Task { await refresh() }
+        case .participantsChanged:
+            break // hopp_core reports the call's participants
+        case .sessionExpired:
+            signOut()
+            notice = "Your session expired. Sign in again."
+        case .serverError(let message):
+            notice = message
+        case .joinCall(let livekitURL, let audioToken, let videoToken):
+            join(livekitURL: livekitURL, audioToken: audioToken, videoToken: videoToken)
+        }
+    }
+
+    private func callStateChanged(to state: CallState) {
+        let before = callState
+        callState = state
+        switch state {
+        case .idle:
+            sounds.stop(.ringing)
+            sounds.stop(.incomingCall)
+            if coreInCall {
+                coreInCall = false
+                core.send(.callEnd)
+            }
+            others = []
+            micMuted = false
+            cameraOn = false
+            sharingScreen = false
+            callStartedAt = nil
+            endCallActivity()
+            onDockIconWanted?(false)
+            Task { await refresh() }
+        case .outgoing(_, let ringing):
+            callElsewhere = nil
+            // Ring only once their apps do (`call_ringing`).
+            if ringing { sounds.play(.ringing, looping: true) }
+        case .incoming:
+            sounds.play(.incomingCall, looping: true)
+        case .connecting:
+            sounds.stop(.ringing)
+            sounds.stop(.incomingCall)
+            callElsewhere = nil
+            beginCallActivity()
+        case .active:
+            sounds.stop(.ringing)
+            if callStartedAt == nil { callStartedAt = Date() }
+        }
+        let wasIncoming = if case .incoming = before { true } else { false }
+        if case .incoming(let callerID) = state {
+            onIncomingCall?(teammate(callerID), callerID)
+        } else if wasIncoming {
+            onIncomingCall?(nil, nil)
+        }
+    }
+
+    /// The engine asks us to join: hopp_core does, and we report back.
+    private func join(livekitURL: String, audioToken: String, videoToken: String) {
+        Task {
+            if !core.isRunning { await startCore() }
+            guard core.isRunning else {
+                engine?.mediaFailed(message: coreProblem ?? "Hopp's call engine isn't running")
+                return
+            }
+            if livekitURLSent != livekitURL {
+                core.send(.livekitServerURL(livekitURL))
+                livekitURLSent = livekitURL
+            }
+            let microphone = await microphoneForCall()
+            let start = CallStart(
+                audioToken: audioToken,
+                videoToken: videoToken,
+                audioDeviceName: microphone,
+                startMicOn: settings.startMicOnCall,
+                startCameraOn: settings.startCameraOnCall
+            )
+            coreInCall = true
+            do {
+                let answer = try await core.request(.callStart(start), timeout: .seconds(30))
+                guard case .callStartResult(let result) = answer else {
+                    throw CoreError(description: "unexpected answer")
+                }
+                try result.get()
+                micMuted = !settings.startMicOnCall
+                engine?.mediaJoined(muted: micMuted)
+            } catch {
+                log.error("joining the call failed: \(error, privacy: .public)")
+                if coreInCall {
+                    coreInCall = false
+                    core.send(.callEnd)
+                }
+                engine?.mediaFailed(message: "\(error)")
+            }
+        }
+    }
+
+    /// The microphone to join with; "" follows the system default.
+    private func microphoneForCall() async -> String {
+        if settings.microphone == nil, !settings.useLastUsedMicrophone { return "" }
+        guard case .audioDeviceList(let devices)? = try? await core.request(.listAudioDevices) else { return "" }
+        return settings.microphoneForCall(available: devices)
+    }
+
+    /// Keeps the Mac awake during a call.
+    private func beginCallActivity() {
+        guard callActivity == nil else { return }
+        callActivity = ProcessInfo.processInfo.beginActivity(
+            options: [.idleDisplaySleepDisabled, .idleSystemSleepDisabled, .userInitiated],
+            reason: "In a Hopp call"
+        )
+    }
+
+    private func endCallActivity() {
+        if let callActivity { ProcessInfo.processInfo.endActivity(callActivity) }
+        callActivity = nil
+    }
+
+    // MARK: hopp_core
+
+    private func startCore() async {
+        guard !core.isRunning else { return }
+        do {
+            try await core.start()
+            coreProblem = nil
+            livekitURLSent = nil
+            lastCoreSettings = nil
+            syncCoreSettings()
+        } catch {
+            coreProblem = "Hopp's call engine didn't start: \(error)"
+            log.error("starting hopp_core failed: \(error, privacy: .public)")
+        }
+    }
+
+    private func coreExited(_ status: Int32) {
+        if coreInCall {
+            coreInCall = false
+            engine?.mediaEnded()
+        }
+        switch status {
+        case 1:
+            coreProblem = "Hopp's call engine stopped. Quit and reopen Hopp."
+        default:
+            // A crash (101) or a capture that broke (2): start it again, once a minute at most.
+            if let last = lastCoreRestart, Date().timeIntervalSince(last) < 60 {
+                coreProblem = "Hopp's call engine keeps stopping. Quit and reopen Hopp."
+                return
+            }
+            lastCoreRestart = Date()
+            if status == 2 { notice = "Screen sharing stopped. Share your screen again." }
+            Task { await startCore() }
+        }
+    }
+
+    private func handle(_ message: CoreMessage) {
+        switch message {
+        case .participantsSnapshot(let participants):
+            snapshot(participants)
+        case .callEnded:
+            if coreInCall {
+                coreInCall = false
+                engine?.mediaEnded()
+            }
+        case .callMovedElsewhere:
+            if coreInCall {
+                coreInCall = false
+                engine?.mediaMovedElsewhere()
+            }
+        case .roomConnectionFailed(let reason):
+            notice = "The call's connection failed: \(reason)"
+        case .startScreenShareResult(.failure(let error)):
+            notice = "Screen sharing didn't start: \(error)"
+        case .appVeilFailed(let reason):
+            notice = "Hiding apps from your screen share failed, so they may show: \(reason)"
+        case .cameraFailed(let reason):
+            notice = "The camera stopped: \(reason)"
+        case .queryPreferredCamera:
+            core.send(.preferredCamera(settings.lastUsedCamera))
+        case .activeMicChanged(let name):
+            settings.lastUsedMicrophone = name
+        case .activeCameraChanged(let name):
+            settings.lastUsedCamera = name
+        case .controllerDrawPersistChanged(let on):
+            settings.controllerDrawPersist = on
+        case .lastModeChanged(let mode):
+            settings.lastMode = mode
+        case .linkReceived(let url, let sender):
+            linkReceived(url, from: sender)
+        case .drawingToggleRequested:
+            core.send(.drawingEnabled(permanent: settings.sharerDrawPersist))
+        case .screenShareWindowShown(let shown):
+            onDockIconWanted?(shown && settings.showDockIconWhileViewing)
+        case .exitRequested:
+            core.send(.callEnd)
+            NSApp.terminate(nil)
+        default:
+            break
+        }
+    }
+
+    private func snapshot(_ participants: [CoreParticipant]) {
+        if let local = participants.first(where: \.isLocal) {
+            if local.muted != micMuted {
+                micMuted = local.muted
+                engine?.setMuted(muted: local.muted)
+            }
+            cameraOn = local.hasCamera
+            sharingScreen = local.isScreensharing
+        }
+        let now = participants.filter { !$0.isLocal && $0.connected }
+        let before = Set(others.compactMap(\.userID))
+        let after = Set(now.compactMap(\.userID))
+        if !after.subtracting(before).isEmpty {
+            sounds.play(.callAccepted)
+        } else if !before.subtracting(after).isEmpty {
+            sounds.play(.participantLeft)
+        }
+        others = now
+    }
+
+    private func linkReceived(_ link: String, from sender: String) {
+        guard let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased()) else { return }
+        if settings.openReceivedLinks {
+            NSWorkspace.shared.open(url)
+        } else {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(link, forType: .string)
+            notice = "\(sender) sent you a link; it's on your clipboard."
+        }
+    }
+
+    // MARK: Settings hopp_core needs
+
+    private struct CoreSettings: Equatable {
+        var noiseSuppression: Bool
+        var transcription: TranscriptionSettings?
+        var shareSystemAudio: Bool
+        var webcamPreview: Bool
+        var autoMicVolume: Bool
+        var audioOutput: String?
+        var resolution: ScreenShareResolution
+        var pickerMode: ScreenSharePickerMode
+        var appVeil: [String]
+        var controllerDrawPersist: Bool
+        var sharerDrawPersist: Bool
+        var lastMode: StoredMode?
+    }
+
+    nonisolated static var transcriptionModel: URL {
+        MacSettings.supportDirectory.appendingPathComponent("models/ggml-large-v3-turbo-q5_0.bin")
+    }
+
+    nonisolated static var transcriptsDirectory: URL {
+        MacSettings.supportDirectory.appendingPathComponent("transcripts", isDirectory: true)
+    }
+
+    private func coreSettings() -> CoreSettings {
+        let s = settings
+        let model = Self.transcriptionModel
+        let transcription = s.transcribe && FileManager.default.fileExists(atPath: model.path)
+            ? TranscriptionSettings(
+                modelPath: model.path,
+                transcriptsDirectory: Self.transcriptsDirectory.path,
+                language: s.transcriptionLanguage
+            )
+            : nil
+        return CoreSettings(
+            noiseSuppression: s.noiseSuppression,
+            transcription: transcription,
+            shareSystemAudio: s.shareSystemAudio,
+            webcamPreview: s.webcamPreview,
+            autoMicVolume: s.autoMicVolume,
+            audioOutput: s.audioOutput,
+            resolution: s.screenShareResolution,
+            pickerMode: s.screenSharePickerMode,
+            appVeil: s.appVeil.filter(\.enabled).map(\.bundleID),
+            controllerDrawPersist: s.controllerDrawPersist,
+            sharerDrawPersist: s.sharerDrawPersist,
+            lastMode: s.lastMode
+        )
+    }
+
+    /// Sends hopp_core the settings that changed since it last heard them;
+    /// all of them after it (re)started.
+    func syncCoreSettings() {
+        guard core.isRunning else { return }
+        let now = coreSettings()
+        let old = lastCoreSettings
+        func changed<T: Equatable>(_ path: KeyPath<CoreSettings, T>) -> Bool {
+            old.map { $0[keyPath: path] != now[keyPath: path] } ?? true
+        }
+        if changed(\.noiseSuppression) { core.send(.setNoiseSuppression(now.noiseSuppression)) }
+        if changed(\.transcription) { core.send(.setTranscription(now.transcription)) }
+        if changed(\.shareSystemAudio) { core.send(.setShareSystemAudio(now.shareSystemAudio)) }
+        if changed(\.webcamPreview) { core.send(.setWebcamPreview(now.webcamPreview)) }
+        if changed(\.autoMicVolume) { core.send(.setAutoMicVolume(now.autoMicVolume)) }
+        if changed(\.audioOutput) { core.send(.setAudioOutput(now.audioOutput)) }
+        if changed(\.resolution) { core.send(.setScreenShareResolution(now.resolution)) }
+        if changed(\.pickerMode) { core.send(.setScreenSharePickerMode(now.pickerMode)) }
+        if changed(\.appVeil) { core.send(.setAppVeilBundleIDs(now.appVeil)) }
+        if changed(\.controllerDrawPersist) { core.send(.controllerDrawPersistChanged(now.controllerDrawPersist)) }
+        if changed(\.sharerDrawPersist), old != nil { core.send(.sharerDrawPersistChanged(now.sharerDrawPersist)) }
+        if changed(\.lastMode), let mode = now.lastMode { core.send(.lastModeChanged(mode)) }
+        lastCoreSettings = now
+    }
+
+    /// Follows the settings, and passes hopp_core what changed.
+    private func watchCoreSettings() {
+        withObservationTracking {
+            _ = coreSettings()
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.syncCoreSettings()
+                self?.watchCoreSettings()
+            }
+        }
+    }
+}

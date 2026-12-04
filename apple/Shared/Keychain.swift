@@ -25,7 +25,9 @@ enum Keychain {
             guard let newValue else { return }
             var item = query
             item[kSecValueData as String] = Data(newValue.utf8)
+            #if os(iOS)
             item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            #endif
             SecItemAdd(item as CFDictionary, nil)
         }
     }

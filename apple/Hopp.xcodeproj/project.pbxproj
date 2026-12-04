@@ -1,0 +1,721 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		00B4593E5F4C5BA65C63A839 /* call-ended.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = B4D539A1222D6B3EFF6336CC /* call-ended.mp3 */; };
+		00BA4D078EB5262FAAECCDD9 /* AudioToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F358C522677B87247F7A0589 /* AudioToolbox.framework */; };
+		01AB8F7CBE68764F3291FF44 /* incoming-call.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 6E7B3D4F48DC193CA608BCF4 /* incoming-call.mp3 */; };
+		12D68096A5E3F248E66DEBA3 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EAB75AF85A5132DC69B7588 /* AppModel.swift */; };
+		16DD0B79D203E76911E7DAB0 /* HoppEngineFFI.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = CEAC3A4F44E9A74FABA62460 /* HoppEngineFFI.xcframework */; };
+		17557807CEFF6DA4ED845CF1 /* AudioSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F821595A61042BEBF7F8F9AD /* AudioSession.swift */; };
+		20EC07E8FD1547D8638B6D98 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E7602FF197CEEAD9E919972F /* Network.framework */; };
+		2A4AA57E235EFA57EC2DDB16 /* CallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCE8D636D34C2827CB0C87FA /* CallView.swift */; };
+		384538FB5770323B6C967E81 /* TeammatesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18269F67D587C1DF0C1580A /* TeammatesView.swift */; };
+		4653860A33D7DD624A50DE75 /* EngineSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 326623C3CAF1E5F4C22374F8 /* EngineSupport.swift */; };
+		4823F27116F89D1529B9AB74 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB890290E1F23C60111EB0B4 /* Keychain.swift */; };
+		49E3A46325805686C319BF82 /* HoppMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 202D0141D9999895C23602A6 /* HoppMacApp.swift */; };
+		5465C9340346827CCA8A1443 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FC56F5D278647EA3156358C6 /* MetalKit.framework */; };
+		5E44AF0D33FDAE8A554C2614 /* VideoToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CAD7BDFB55BC42C6DDE1A80F /* VideoToolbox.framework */; };
+		63AF69F8DD7B96B5B3AE07FB /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 23470E40A5327952E1301F0B /* QuartzCore.framework */; };
+		7C1771BADB84FB45D2F2266D /* tray-dark-default.png in Resources */ = {isa = PBXBuildFile; fileRef = D635CADB3108EC91D3FB8DAB /* tray-dark-default.png */; };
+		7C95BDA75332120316290AB0 /* PanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F945F8F703503AF39540F7 /* PanelView.swift */; };
+		7EB6D6E275F0E441A3987810 /* MacModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 498AF9A465094311ACCA654B /* MacModel.swift */; };
+		7FA6049161715527C1B762F8 /* MacSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB7910367C37D3007BA2F9E2 /* MacSettings.swift */; };
+		84BF53C04398A17A2E3906E5 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB890290E1F23C60111EB0B4 /* Keychain.swift */; };
+		84D7FC11067329D234836857 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 10540AF580E49E29BFC405BD /* SystemConfiguration.framework */; };
+		84DE5F225A772ED547FFFB61 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1BB821DF3B081341E28309EA /* Metal.framework */; };
+		869C79D010F7892E5CD449F9 /* rejected.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = E72F98DD361D7040A7C3A63F /* rejected.mp3 */; };
+		876E660D55C43660C975B0E4 /* CallKitBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBB5ADDEB9B0BB83DF39AC98 /* CallKitBridge.swift */; };
+		88339C8651F522503E75DD7D /* GLKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA590739421F6A3C45832BBC /* GLKit.framework */; };
+		8A5CE567D839E463EB0500C5 /* icon.icns in Resources */ = {isa = PBXBuildFile; fileRef = 359A8C0055DD8CD6B0353DDC /* icon.icns */; };
+		929FD68A765EED3B29D9DB51 /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6BD3AAC70FF4D4F91474F24 /* SignInView.swift */; };
+		9672C78D0E29582F0D75DD79 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F449BC330B4319A4118177AB /* Security.framework */; };
+		9DE23E39E07D45676BDFDD7A /* CoreAudio.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DCC3948E7B7B55304E62FDD1 /* CoreAudio.framework */; };
+		A1B35C2A97B343BA5E999990 /* Panels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A45BE8E5C394F2553203D0F4 /* Panels.swift */; };
+		A9E7CB40867DFE7DB7F84318 /* participant-left.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 1B877FA40E7A8D6D5DFA0F89 /* participant-left.mp3 */; };
+		AAB8E36A155F2DE491BD7255 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 825B5BD622C5F5FDC111AD2A /* CoreGraphics.framework */; };
+		B2FB9D9B062165EECDCC5A4B /* HoppEngineFFI.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = CEAC3A4F44E9A74FABA62460 /* HoppEngineFFI.xcframework */; };
+		B8811F8E1488B54FEDF6EE87 /* hopp_engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D670B4D3DDCF94C712F756A /* hopp_engine.swift */; };
+		C59DE0F422EED76DEF11F16C /* CoreMedia.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DC37297BADF00D136256D205 /* CoreMedia.framework */; };
+		CB3EAD0CE54A6C2160437622 /* hopp_engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D670B4D3DDCF94C712F756A /* hopp_engine.swift */; };
+		D352A4F105C906D06B43A473 /* Sounds.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A96CD77E41F2231CF15DD9 /* Sounds.swift */; };
+		D71EBB3E5AFE5C86DF6D65A9 /* HoppApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B008A1A7A52D436F21CA6D59 /* HoppApp.swift */; };
+		D7921E1909C18B13C44459E6 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F449BC330B4319A4118177AB /* Security.framework */; };
+		DAC79A4082DF2E9FBC8DCD15 /* CoreVideo.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FB81DA8443453CE282C96CDC /* CoreVideo.framework */; };
+		E359C1F91969FEE0AF30ED8D /* CoreProcess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 847F35EDAE28AC0D1D601346 /* CoreProcess.swift */; };
+		E549509DAB76428D00979A20 /* ring1.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 8D80F29345A13BC552720289 /* ring1.mp3 */; };
+		E8F4E3D372C893BFB80E2F5C /* bubble-pop.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = D498B3DC00261588D17DB7AA /* bubble-pop.mp3 */; };
+		ECDCCECFDEEB95E96BF32923 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09FEB80E013C9DC20EF769B0 /* SettingsView.swift */; };
+		F6081B8A740DA4AF543BD0F5 /* EngineSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 326623C3CAF1E5F4C22374F8 /* EngineSupport.swift */; };
+		F6918899A2E21346A8437B3B /* CoreMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20F0D105A965DC769F3DC9E0 /* CoreMessage.swift */; };
+		F9B585F72BDB5009EB9176EA /* ring1.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 8D80F29345A13BC552720289 /* ring1.mp3 */; };
+		FA466500CF982AAFFAB1B4F2 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 70D1B63C271693B81B005712 /* AVFoundation.framework */; };
+		FE5146B84B5D2804C793E70C /* OpenGLES.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 44684AF704ED27ABFA8BBCB3 /* OpenGLES.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		09FEB80E013C9DC20EF769B0 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		10540AF580E49E29BFC405BD /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
+		1B4501E48D4A334E2F406B03 /* Hopp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Hopp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1B877FA40E7A8D6D5DFA0F89 /* participant-left.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; name = "participant-left.mp3"; path = "../tauri/src-tauri/resources/sounds/participant-left.mp3"; sourceTree = "<group>"; };
+		1BB821DF3B081341E28309EA /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		202D0141D9999895C23602A6 /* HoppMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoppMacApp.swift; sourceTree = "<group>"; };
+		20F0D105A965DC769F3DC9E0 /* CoreMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreMessage.swift; sourceTree = "<group>"; };
+		23470E40A5327952E1301F0B /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		326623C3CAF1E5F4C22374F8 /* EngineSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineSupport.swift; sourceTree = "<group>"; };
+		359A8C0055DD8CD6B0353DDC /* icon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; name = icon.icns; path = "../tauri/src-tauri/icons/icon.icns"; sourceTree = "<group>"; };
+		44684AF704ED27ABFA8BBCB3 /* OpenGLES.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = OpenGLES.framework; path = System/Library/Frameworks/OpenGLES.framework; sourceTree = SDKROOT; };
+		498AF9A465094311ACCA654B /* MacModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacModel.swift; sourceTree = "<group>"; };
+		4EAB75AF85A5132DC69B7588 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		4ECE9191CB2314FC7E485052 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		6D670B4D3DDCF94C712F756A /* hopp_engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = hopp_engine.swift; sourceTree = "<group>"; };
+		6E7B3D4F48DC193CA608BCF4 /* incoming-call.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; name = "incoming-call.mp3"; path = "../tauri/src-tauri/resources/sounds/incoming-call.mp3"; sourceTree = "<group>"; };
+		70D1B63C271693B81B005712 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
+		825B5BD622C5F5FDC111AD2A /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		847F35EDAE28AC0D1D601346 /* CoreProcess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreProcess.swift; sourceTree = "<group>"; };
+		89F945F8F703503AF39540F7 /* PanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelView.swift; sourceTree = "<group>"; };
+		8D80F29345A13BC552720289 /* ring1.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; name = ring1.mp3; path = "../tauri/src-tauri/resources/sounds/ring1.mp3"; sourceTree = "<group>"; };
+		A18269F67D587C1DF0C1580A /* TeammatesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TeammatesView.swift; sourceTree = "<group>"; };
+		A45BE8E5C394F2553203D0F4 /* Panels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels.swift; sourceTree = "<group>"; };
+		B008A1A7A52D436F21CA6D59 /* HoppApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoppApp.swift; sourceTree = "<group>"; };
+		B4D539A1222D6B3EFF6336CC /* call-ended.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; name = "call-ended.mp3"; path = "../tauri/src-tauri/resources/sounds/call-ended.mp3"; sourceTree = "<group>"; };
+		B9CFC9E9A0A10B9B58EAA4F9 /* HoppMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HoppMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		BB7910367C37D3007BA2F9E2 /* MacSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacSettings.swift; sourceTree = "<group>"; };
+		C8A96CD77E41F2231CF15DD9 /* Sounds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sounds.swift; sourceTree = "<group>"; };
+		CAD7BDFB55BC42C6DDE1A80F /* VideoToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = VideoToolbox.framework; path = System/Library/Frameworks/VideoToolbox.framework; sourceTree = SDKROOT; };
+		CCE8D636D34C2827CB0C87FA /* CallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallView.swift; sourceTree = "<group>"; };
+		CEAC3A4F44E9A74FABA62460 /* HoppEngineFFI.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = HoppEngineFFI.xcframework; path = HoppEngine/HoppEngineFFI.xcframework; sourceTree = "<group>"; };
+		D498B3DC00261588D17DB7AA /* bubble-pop.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; name = "bubble-pop.mp3"; path = "../tauri/src-tauri/resources/sounds/bubble-pop.mp3"; sourceTree = "<group>"; };
+		D635CADB3108EC91D3FB8DAB /* tray-dark-default.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "tray-dark-default.png"; path = "../tauri/src-tauri/resources/tray-icons/tray-dark-default.png"; sourceTree = "<group>"; };
+		DA590739421F6A3C45832BBC /* GLKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = GLKit.framework; path = System/Library/Frameworks/GLKit.framework; sourceTree = SDKROOT; };
+		DBB5ADDEB9B0BB83DF39AC98 /* CallKitBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallKitBridge.swift; sourceTree = "<group>"; };
+		DC37297BADF00D136256D205 /* CoreMedia.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreMedia.framework; path = System/Library/Frameworks/CoreMedia.framework; sourceTree = SDKROOT; };
+		DCC3948E7B7B55304E62FDD1 /* CoreAudio.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreAudio.framework; path = System/Library/Frameworks/CoreAudio.framework; sourceTree = SDKROOT; };
+		E4D9ADCE66DD8404DB85CDF5 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		E72F98DD361D7040A7C3A63F /* rejected.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; name = rejected.mp3; path = "../tauri/src-tauri/resources/sounds/rejected.mp3"; sourceTree = "<group>"; };
+		E7602FF197CEEAD9E919972F /* Network.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Network.framework; path = System/Library/Frameworks/Network.framework; sourceTree = SDKROOT; };
+		F358C522677B87247F7A0589 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
+		F449BC330B4319A4118177AB /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		F6BD3AAC70FF4D4F91474F24 /* SignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInView.swift; sourceTree = "<group>"; };
+		F821595A61042BEBF7F8F9AD /* AudioSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSession.swift; sourceTree = "<group>"; };
+		FB81DA8443453CE282C96CDC /* CoreVideo.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreVideo.framework; path = System/Library/Frameworks/CoreVideo.framework; sourceTree = SDKROOT; };
+		FB890290E1F23C60111EB0B4 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
+		FC56F5D278647EA3156358C6 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		FE05CC0A0666F85EEC57A0D4 /* Hopp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Hopp.entitlements; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		45DE9D0A6D8E6866A60C0ED2 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B2FB9D9B062165EECDCC5A4B /* HoppEngineFFI.xcframework in Frameworks */,
+				9672C78D0E29582F0D75DD79 /* Security.framework in Frameworks */,
+				84D7FC11067329D234836857 /* SystemConfiguration.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		88F7F4369F930119A28757B7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				16DD0B79D203E76911E7DAB0 /* HoppEngineFFI.xcframework in Frameworks */,
+				FA466500CF982AAFFAB1B4F2 /* AVFoundation.framework in Frameworks */,
+				00BA4D078EB5262FAAECCDD9 /* AudioToolbox.framework in Frameworks */,
+				9DE23E39E07D45676BDFDD7A /* CoreAudio.framework in Frameworks */,
+				AAB8E36A155F2DE491BD7255 /* CoreGraphics.framework in Frameworks */,
+				C59DE0F422EED76DEF11F16C /* CoreMedia.framework in Frameworks */,
+				DAC79A4082DF2E9FBC8DCD15 /* CoreVideo.framework in Frameworks */,
+				88339C8651F522503E75DD7D /* GLKit.framework in Frameworks */,
+				84DE5F225A772ED547FFFB61 /* Metal.framework in Frameworks */,
+				5465C9340346827CCA8A1443 /* MetalKit.framework in Frameworks */,
+				20EC07E8FD1547D8638B6D98 /* Network.framework in Frameworks */,
+				FE5146B84B5D2804C793E70C /* OpenGLES.framework in Frameworks */,
+				63AF69F8DD7B96B5B3AE07FB /* QuartzCore.framework in Frameworks */,
+				D7921E1909C18B13C44459E6 /* Security.framework in Frameworks */,
+				5E44AF0D33FDAE8A554C2614 /* VideoToolbox.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		36B95377CACA1A8910ADA389 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				4EAB75AF85A5132DC69B7588 /* AppModel.swift */,
+				F821595A61042BEBF7F8F9AD /* AudioSession.swift */,
+				DBB5ADDEB9B0BB83DF39AC98 /* CallKitBridge.swift */,
+				CCE8D636D34C2827CB0C87FA /* CallView.swift */,
+				B008A1A7A52D436F21CA6D59 /* HoppApp.swift */,
+				4ECE9191CB2314FC7E485052 /* Info.plist */,
+				F6BD3AAC70FF4D4F91474F24 /* SignInView.swift */,
+				A18269F67D587C1DF0C1580A /* TeammatesView.swift */,
+			);
+			path = iOS;
+			sourceTree = "<group>";
+		};
+		4E39DF6624DAD9371C7BB1E5 /* macOS */ = {
+			isa = PBXGroup;
+			children = (
+				FE05CC0A0666F85EEC57A0D4 /* Hopp.entitlements */,
+				202D0141D9999895C23602A6 /* HoppMacApp.swift */,
+				E4D9ADCE66DD8404DB85CDF5 /* Info.plist */,
+				498AF9A465094311ACCA654B /* MacModel.swift */,
+				BB7910367C37D3007BA2F9E2 /* MacSettings.swift */,
+				A45BE8E5C394F2553203D0F4 /* Panels.swift */,
+				C8A96CD77E41F2231CF15DD9 /* Sounds.swift */,
+				5F62AC0E60A5974151E185C8 /* Core */,
+				72F355F96ADDB51BFAFC084B /* Views */,
+			);
+			path = macOS;
+			sourceTree = "<group>";
+		};
+		4E9C89E60CF0BBC07A7048EF /* Sounds */ = {
+			isa = PBXGroup;
+			children = (
+				D498B3DC00261588D17DB7AA /* bubble-pop.mp3 */,
+				B4D539A1222D6B3EFF6336CC /* call-ended.mp3 */,
+				6E7B3D4F48DC193CA608BCF4 /* incoming-call.mp3 */,
+				1B877FA40E7A8D6D5DFA0F89 /* participant-left.mp3 */,
+				E72F98DD361D7040A7C3A63F /* rejected.mp3 */,
+				8D80F29345A13BC552720289 /* ring1.mp3 */,
+			);
+			name = Sounds;
+			sourceTree = "<group>";
+		};
+		52E8FDA1C97F3DD472CEBE4D /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				326623C3CAF1E5F4C22374F8 /* EngineSupport.swift */,
+				FB890290E1F23C60111EB0B4 /* Keychain.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		5764878976D358F18BD11717 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				F358C522677B87247F7A0589 /* AudioToolbox.framework */,
+				70D1B63C271693B81B005712 /* AVFoundation.framework */,
+				DCC3948E7B7B55304E62FDD1 /* CoreAudio.framework */,
+				825B5BD622C5F5FDC111AD2A /* CoreGraphics.framework */,
+				DC37297BADF00D136256D205 /* CoreMedia.framework */,
+				FB81DA8443453CE282C96CDC /* CoreVideo.framework */,
+				DA590739421F6A3C45832BBC /* GLKit.framework */,
+				CEAC3A4F44E9A74FABA62460 /* HoppEngineFFI.xcframework */,
+				1BB821DF3B081341E28309EA /* Metal.framework */,
+				FC56F5D278647EA3156358C6 /* MetalKit.framework */,
+				E7602FF197CEEAD9E919972F /* Network.framework */,
+				44684AF704ED27ABFA8BBCB3 /* OpenGLES.framework */,
+				23470E40A5327952E1301F0B /* QuartzCore.framework */,
+				F449BC330B4319A4118177AB /* Security.framework */,
+				10540AF580E49E29BFC405BD /* SystemConfiguration.framework */,
+				CAD7BDFB55BC42C6DDE1A80F /* VideoToolbox.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		5F62AC0E60A5974151E185C8 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				20F0D105A965DC769F3DC9E0 /* CoreMessage.swift */,
+				847F35EDAE28AC0D1D601346 /* CoreProcess.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		64B214064ABAD151DDC90D8C /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				1B4501E48D4A334E2F406B03 /* Hopp.app */,
+				B9CFC9E9A0A10B9B58EAA4F9 /* HoppMac.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		72F355F96ADDB51BFAFC084B /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				89F945F8F703503AF39540F7 /* PanelView.swift */,
+				09FEB80E013C9DC20EF769B0 /* SettingsView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		764FDFB3896AF9C1DED41994 = {
+			isa = PBXGroup;
+			children = (
+				8B94304AEEE09F9BAF70FCA9 /* HoppEngine */,
+				36B95377CACA1A8910ADA389 /* iOS */,
+				4E39DF6624DAD9371C7BB1E5 /* macOS */,
+				F366AFD0699234945B752935 /* Resources */,
+				52E8FDA1C97F3DD472CEBE4D /* Shared */,
+				4E9C89E60CF0BBC07A7048EF /* Sounds */,
+				5764878976D358F18BD11717 /* Frameworks */,
+				64B214064ABAD151DDC90D8C /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		8B94304AEEE09F9BAF70FCA9 /* HoppEngine */ = {
+			isa = PBXGroup;
+			children = (
+				6D670B4D3DDCF94C712F756A /* hopp_engine.swift */,
+			);
+			path = HoppEngine;
+			sourceTree = "<group>";
+		};
+		F366AFD0699234945B752935 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				359A8C0055DD8CD6B0353DDC /* icon.icns */,
+				D635CADB3108EC91D3FB8DAB /* tray-dark-default.png */,
+			);
+			name = Resources;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		406650AF37B582DC8993542B /* Hopp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9515A1F5A12E1BF75122DC11 /* Build configuration list for PBXNativeTarget "Hopp" */;
+			buildPhases = (
+				78AFD0350C31168BEC8AB5FC /* Sources */,
+				4C6D18F8047B0D1499052284 /* Resources */,
+				88F7F4369F930119A28757B7 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Hopp;
+			packageProductDependencies = (
+			);
+			productName = Hopp;
+			productReference = 1B4501E48D4A334E2F406B03 /* Hopp.app */;
+			productType = "com.apple.product-type.application";
+		};
+		6653D28F68B76AC0D0C3E92B /* HoppMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5B4701FF353206D032D286BA /* Build configuration list for PBXNativeTarget "HoppMac" */;
+			buildPhases = (
+				8CA9F778D0FC222A65C4C5D3 /* Sources */,
+				D24A29D6BB0EDFC63D8E7D8F /* Resources */,
+				45DE9D0A6D8E6866A60C0ED2 /* Frameworks */,
+				AAAF23A31C92620EA56B7FA2 /* Embed hopp_core */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = HoppMac;
+			packageProductDependencies = (
+			);
+			productName = HoppMac;
+			productReference = B9CFC9E9A0A10B9B58EAA4F9 /* HoppMac.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		81680F9FA0CE33B60627493B /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					406650AF37B582DC8993542B = {
+						DevelopmentTeam = D9ZPA444X4;
+					};
+					6653D28F68B76AC0D0C3E92B = {
+						ProvisioningStyle = Manual;
+					};
+				};
+			};
+			buildConfigurationList = F4AB9F2CB02506201724800C /* Build configuration list for PBXProject "Hopp" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 764FDFB3896AF9C1DED41994;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 64B214064ABAD151DDC90D8C /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				406650AF37B582DC8993542B /* Hopp */,
+				6653D28F68B76AC0D0C3E92B /* HoppMac */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		4C6D18F8047B0D1499052284 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E549509DAB76428D00979A20 /* ring1.mp3 in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D24A29D6BB0EDFC63D8E7D8F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E8F4E3D372C893BFB80E2F5C /* bubble-pop.mp3 in Resources */,
+				00B4593E5F4C5BA65C63A839 /* call-ended.mp3 in Resources */,
+				8A5CE567D839E463EB0500C5 /* icon.icns in Resources */,
+				01AB8F7CBE68764F3291FF44 /* incoming-call.mp3 in Resources */,
+				A9E7CB40867DFE7DB7F84318 /* participant-left.mp3 in Resources */,
+				869C79D010F7892E5CD449F9 /* rejected.mp3 in Resources */,
+				F9B585F72BDB5009EB9176EA /* ring1.mp3 in Resources */,
+				7C1771BADB84FB45D2F2266D /* tray-dark-default.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		AAAF23A31C92620EA56B7FA2 /* Embed hopp_core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed hopp_core";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/macOS/embed-core.sh\"";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		78AFD0350C31168BEC8AB5FC /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				12D68096A5E3F248E66DEBA3 /* AppModel.swift in Sources */,
+				17557807CEFF6DA4ED845CF1 /* AudioSession.swift in Sources */,
+				876E660D55C43660C975B0E4 /* CallKitBridge.swift in Sources */,
+				2A4AA57E235EFA57EC2DDB16 /* CallView.swift in Sources */,
+				4653860A33D7DD624A50DE75 /* EngineSupport.swift in Sources */,
+				D71EBB3E5AFE5C86DF6D65A9 /* HoppApp.swift in Sources */,
+				4823F27116F89D1529B9AB74 /* Keychain.swift in Sources */,
+				929FD68A765EED3B29D9DB51 /* SignInView.swift in Sources */,
+				384538FB5770323B6C967E81 /* TeammatesView.swift in Sources */,
+				B8811F8E1488B54FEDF6EE87 /* hopp_engine.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8CA9F778D0FC222A65C4C5D3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F6918899A2E21346A8437B3B /* CoreMessage.swift in Sources */,
+				E359C1F91969FEE0AF30ED8D /* CoreProcess.swift in Sources */,
+				F6081B8A740DA4AF543BD0F5 /* EngineSupport.swift in Sources */,
+				49E3A46325805686C319BF82 /* HoppMacApp.swift in Sources */,
+				84BF53C04398A17A2E3906E5 /* Keychain.swift in Sources */,
+				7EB6D6E275F0E441A3987810 /* MacModel.swift in Sources */,
+				7FA6049161715527C1B762F8 /* MacSettings.swift in Sources */,
+				7C95BDA75332120316290AB0 /* PanelView.swift in Sources */,
+				A1B35C2A97B343BA5E999990 /* Panels.swift in Sources */,
+				ECDCCECFDEEB95E96BF32923 /* SettingsView.swift in Sources */,
+				D352A4F105C906D06B43A473 /* Sounds.swift in Sources */,
+				CB3EAD0CE54A6C2160437622 /* hopp_engine.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		12FF59C421EE50856BD71A3B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		195846907064E5995C5D05A1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = macOS/Hopp.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"HoppEngine\"",
+				);
+				GENERATE_INFOPLIST_FILE = NO;
+				HOPP_SERVER = "";
+				INFOPLIST_FILE = macOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"-lc++",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = nl.360geo.hopp;
+				PRODUCT_NAME = Hopp;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		4EE21040C1B3CD7B8F0E5441 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		7E41346EFCCFC2BC3112AD52 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = D9ZPA444X4;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"HoppEngine\"",
+				);
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = iOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"-ObjC",
+					"-lc++",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = nl.360geo.hopp.ios;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		D72BB8137ED870CB31A053A2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = D9ZPA444X4;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"HoppEngine\"",
+				);
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = iOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"-ObjC",
+					"-lc++",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = nl.360geo.hopp.ios;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		E3CB4056471053E726BC818F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = macOS/Hopp.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"HoppEngine\"",
+				);
+				GENERATE_INFOPLIST_FILE = NO;
+				HOPP_SERVER = "";
+				INFOPLIST_FILE = macOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"-lc++",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = nl.360geo.hopp;
+				PRODUCT_NAME = Hopp;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		5B4701FF353206D032D286BA /* Build configuration list for PBXNativeTarget "HoppMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E3CB4056471053E726BC818F /* Debug */,
+				195846907064E5995C5D05A1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		9515A1F5A12E1BF75122DC11 /* Build configuration list for PBXNativeTarget "Hopp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D72BB8137ED870CB31A053A2 /* Debug */,
+				7E41346EFCCFC2BC3112AD52 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		F4AB9F2CB02506201724800C /* Build configuration list for PBXProject "Hopp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4EE21040C1B3CD7B8F0E5441 /* Debug */,
+				12FF59C421EE50856BD71A3B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 81680F9FA0CE33B60627493B /* Project object */;
+}
