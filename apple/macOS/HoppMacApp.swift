@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panel: MenuBarPanel?
     private var incomingPanel: IncomingCallPanel?
     private var joinRequestsPanel: IncomingCallPanel?
+    private var invitesPanel: IncomingCallPanel?
     private var dockWanted: Set<String> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -45,7 +46,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.incomingCall(caller: caller, callerID: callerID)
         }
         model.onJoinRequestsChanged = { [weak self] requests in
-            self?.joinRequestsChanged(requests)
+            guard let self else { return }
+            cornerPanel(&joinRequestsPanel, showing: !requests.isEmpty) { JoinRequestsView() }
+        }
+        model.onInvitesChanged = { [weak self] invites in
+            guard let self else { return }
+            cornerPanel(&invitesPanel, showing: !invites.isEmpty) { InvitesView() }
         }
         model.onDockIconWanted = { [weak self] wanted in
             self?.wantDockIcon(wanted, for: "viewer")
@@ -140,21 +146,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.showInCorner()
     }
 
-    /// People asking to join our call: a corner panel, like a call's.
-    private func joinRequestsChanged(_ requests: [JoinRequest]) {
-        guard !requests.isEmpty else {
-            joinRequestsPanel?.orderOut(nil)
-            joinRequestsPanel = nil
+    /// A list in a corner panel, like a call's: people asking to join our
+    /// call, or invites into theirs. Hidden while there's nothing to show.
+    private func cornerPanel<Content: View>(
+        _ panel: inout IncomingCallPanel?,
+        showing: Bool,
+        content: () -> Content
+    ) {
+        guard showing else {
+            panel?.orderOut(nil)
+            panel = nil
             return
         }
-        if let panel = joinRequestsPanel {
+        if let panel {
             // Resized to the list, once SwiftUI has laid it out.
             DispatchQueue.main.async { panel.showInCorner() }
             return
         }
-        let panel = IncomingCallPanel(rootView: JoinRequestsView().environment(model))
-        joinRequestsPanel = panel
-        panel.showInCorner()
+        let new = IncomingCallPanel(rootView: content().environment(model))
+        panel = new
+        new.showInCorner()
     }
 
     // MARK: Dock icon

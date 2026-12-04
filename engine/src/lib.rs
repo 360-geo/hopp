@@ -23,6 +23,7 @@ mod logging;
 mod messages;
 mod signaling;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -95,6 +96,17 @@ pub enum CallState {
         peer_id: String,
         muted: bool,
     },
+    /// Joining one of the team's rooms.
+    JoiningRoom {
+        room_id: String,
+        room_name: String,
+    },
+    /// In one of the team's rooms.
+    InRoom {
+        room_id: String,
+        room_name: String,
+        muted: bool,
+    },
 }
 
 /// Why a call didn't happen or broke off.
@@ -117,6 +129,22 @@ pub enum CallFailure {
     Media {
         message: String,
     },
+}
+
+/// How an invite into our call went.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum InviteOutcome {
+    /// They said yes, and join.
+    Accepted,
+    Rejected,
+    /// They're in another call.
+    Busy,
+    /// They aren't online.
+    Offline,
+    NoAnswer,
+    NotConnected,
+    /// We took it back.
+    Cancelled,
 }
 
 #[derive(Debug, Clone, uniffi::Enum)]
@@ -152,6 +180,21 @@ pub enum EngineEvent {
     JoinRequestEnded {
         request_id: String,
     },
+    /// A teammate invites us into their call: join with `answer_invite`, or
+    /// not. It lapses after a minute.
+    InviteReceived {
+        inviter_id: String,
+        invite_id: String,
+    },
+    /// An invite to us was taken back.
+    InviteEnded {
+        invite_id: String,
+    },
+    /// Our invite to a teammate is over: how it went.
+    OutgoingInviteEnded {
+        invitee_id: String,
+        outcome: InviteOutcome,
+    },
     /// The server refused the token: sign in again.
     SessionExpired,
     /// With external media: join the call now, with these. Report back with
@@ -173,6 +216,15 @@ pub struct CallElsewhere {
     pub peer_ids: Vec<String>,
     /// For a call in one of the team's rooms.
     pub room_name: Option<String>,
+}
+
+/// One of the team's rooms, with who's in it.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Room {
+    pub id: String,
+    pub name: String,
+    /// Who's in it now, by user id.
+    pub participant_ids: Vec<String>,
 }
 
 /// The app's side: gets the engine's events, on the engine's threads.
@@ -326,27 +378,36 @@ impl HoppEngine {
             .run(async move {
                 let me = api.user_id().await?;
                 let tokens = api.join_call(&me).await?;
-                // Servers before the take-over name us as the other side.
-                let peer = if tokens.participant == me {
-                    let presence = api.calls_presence().await?;
-                    presence
-                        .get(&me)
-                        .and_then(|call| call.peer_ids.iter().find(|id| **id != me).cloned())
-                        .unwrap_or(tokens.participant)
-                } else {
-                    tokens.participant
+                let target = match tokens.room {
+                    Some(room) => Target::Room {
+                        id: room.id,
+                        name: room.name,
+                    },
+                    // Servers before the take-over name us as the other side.
+                    None if tokens.participant == me => {
+                        let presence = api.calls_presence().await?;
+                        Target::Peer(
+                            presence
+                                .get(&me)
+                                .and_then(|call| {
+                                    call.peer_ids.iter().find(|id| **id != me).cloned()
+                                })
+                                .unwrap_or(tokens.participant),
+                        )
+                    }
+                    None => Target::Peer(tokens.participant),
                 };
                 Ok((
                     Tokens {
                         audio: tokens.audio_token,
                         video: tokens.video_token,
                     },
-                    peer,
+                    target,
                 ))
             })
             .await;
-        let (tokens, peer) = self.inner.check_session(result)?;
-        self.inner.take_over(tokens, peer);
+        let (tokens, target) = self.inner.check_session(result)?;
+        self.inner.take_over(tokens, target);
         Ok(())
     }
 
@@ -394,6 +455,91 @@ impl HoppEngine {
 
     pub fn set_muted(&self, muted: bool) {
         self.inner.set_muted(muted);
+    }
+
+    // ---- Rooms ----
+
+    /// The team's rooms, each with who's in it.
+    pub async fn rooms(&self) -> Result<Vec<Room>, EngineError> {
+        let api = self.inner.api.clone();
+        let result = self
+            .inner
+            .run(async move {
+                let (rooms, presence) = tokio::join!(api.rooms(), api.rooms_presence());
+                let rooms = rooms?;
+                // Who's in them is extra: without it the list still stands.
+                let mut presence = presence.unwrap_or_else(|e| {
+                    log::warn!("engine: rooms presence failed: {e}");
+                    Default::default()
+                });
+                Ok(rooms
+                    .into_iter()
+                    .map(|room| Room {
+                        participant_ids: presence.remove(&room.id).unwrap_or_default(),
+                        id: room.id,
+                        name: room.name,
+                    })
+                    .collect())
+            })
+            .await;
+        self.inner.check_session(result)
+    }
+
+    pub async fn create_room(&self, name: String) -> Result<Room, EngineError> {
+        let api = self.inner.api.clone();
+        let result = self
+            .inner
+            .run(async move { api.create_room(&name).await })
+            .await;
+        let room = self.inner.check_session(result)?;
+        Ok(Room {
+            id: room.id,
+            name: room.name,
+            participant_ids: vec![],
+        })
+    }
+
+    pub async fn rename_room(&self, room_id: String, name: String) -> Result<(), EngineError> {
+        let api = self.inner.api.clone();
+        let result = self
+            .inner
+            .run(async move { api.rename_room(&room_id, &name).await })
+            .await;
+        self.inner.check_session(result)
+    }
+
+    pub async fn delete_room(&self, room_id: String) -> Result<(), EngineError> {
+        let api = self.inner.api.clone();
+        let result = self
+            .inner
+            .run(async move { api.delete_room(&room_id).await })
+            .await;
+        self.inner.check_session(result)
+    }
+
+    /// Joins one of the team's rooms: `JoiningRoom`, then `InRoom`, or
+    /// `CallFailed`. Hang up to leave.
+    pub fn join_room(&self, room_id: String, room_name: String) {
+        self.inner.join_room(room_id, room_name);
+    }
+
+    // ---- Invites ----
+
+    /// Invites a teammate into our call; `OutgoingInviteEnded` tells how it
+    /// went. Ringing stops after a minute.
+    pub fn invite(&self, teammate_id: String) {
+        self.inner.invite(teammate_id);
+    }
+
+    /// Takes back our invite to a teammate.
+    pub fn cancel_invite(&self, teammate_id: String) {
+        self.inner
+            .end_invite(&teammate_id, None, InviteOutcome::Cancelled, true);
+    }
+
+    /// Joins the call we're invited to (`InviteReceived`), or declines.
+    pub fn answer_invite(&self, inviter_id: String, invite_id: String, accept: bool) {
+        self.inner.answer_invite(inviter_id, invite_id, accept);
     }
 
     // ---- With external media: how the app's joining and call went ----
@@ -498,6 +644,12 @@ struct State {
     idle: bool,
     /// While `Asking`: our request's id.
     join_request: Option<String>,
+    /// Our invites into the call that are ringing: by invitee, the invite's
+    /// id and its timer. They end with the call.
+    outgoing_invites: HashMap<String, (String, JoinHandle<()>)>,
+    /// Invites to us that are waiting for an answer: by invite id, the
+    /// inviter and the timer after which the invite lapses.
+    incoming_invites: HashMap<String, (String, JoinHandle<()>)>,
 }
 
 impl Default for State {
@@ -514,6 +666,40 @@ impl Default for State {
             media_pending: false,
             idle: false,
             join_request: None,
+            outgoing_invites: HashMap::new(),
+            incoming_invites: HashMap::new(),
+        }
+    }
+}
+
+/// What we're joining: a teammate's call, or one of the team's rooms.
+#[derive(Debug, Clone)]
+enum Target {
+    Peer(String),
+    Room { id: String, name: String },
+}
+
+impl Target {
+    fn joining(&self) -> CallState {
+        match self {
+            Target::Peer(peer_id) => CallState::Connecting {
+                peer_id: peer_id.clone(),
+            },
+            Target::Room { id, name } => CallState::JoiningRoom {
+                room_id: id.clone(),
+                room_name: name.clone(),
+            },
+        }
+    }
+
+    fn joined(self, muted: bool) -> CallState {
+        match self {
+            Target::Peer(peer_id) => CallState::Active { peer_id, muted },
+            Target::Room { id, name } => CallState::InRoom {
+                room_id: id,
+                room_name: name,
+                muted,
+            },
         }
     }
 }
@@ -529,9 +715,41 @@ impl State {
             if let Some(timer) = self.timer.take() {
                 timer.abort();
             }
+            // The invites were into this call; the app drops them with it.
+            let invites: Vec<_> = self.outgoing_invites.drain().collect();
+            for (invitee_id, (invite_id, timer)) in invites {
+                timer.abort();
+                self.send(ClientMessage::InviteCancel {
+                    invitee_id,
+                    invite_id,
+                });
+            }
         }
         self.call = next.clone();
         EngineEvent::CallStateChanged { state: next }
+    }
+
+    /// In a call or a room, or joining one: the device that's in it.
+    fn in_call(&self) -> bool {
+        matches!(
+            self.call,
+            CallState::Connecting { .. }
+                | CallState::Active { .. }
+                | CallState::JoiningRoom { .. }
+                | CallState::InRoom { .. }
+        )
+    }
+
+    /// The tokens are here: joining `target` now. With external media the
+    /// app joins (`EngineEvent::JoinCall`).
+    fn begin_media(&mut self, target: &Target, external_media: bool) -> EngineEvent {
+        if let Some(timer) = self.timer.take() {
+            timer.abort();
+        }
+        let event = self.transition(target.joining());
+        self.awaiting_tokens = false;
+        self.media_pending = external_media;
+        event
     }
 
     fn send(&self, message: ClientMessage) -> bool {
@@ -544,7 +762,10 @@ impl State {
     /// join one: that has no other side yet.
     fn peer(&self) -> Option<&str> {
         match &self.call {
-            CallState::Idle | CallState::Asking { .. } => None,
+            CallState::Idle
+            | CallState::Asking { .. }
+            | CallState::JoiningRoom { .. }
+            | CallState::InRoom { .. } => None,
             CallState::Outgoing { teammate_id, .. } => Some(teammate_id),
             CallState::Incoming { caller_id } => Some(caller_id),
             CallState::Connecting { peer_id } | CallState::Active { peer_id, .. } => Some(peer_id),
@@ -664,6 +885,32 @@ impl Inner {
     /// one never gets its tokens, so those end. A call that's on keeps going:
     /// its audio doesn't go through the server.
     fn connection_lost(state: &mut State) -> Vec<EngineEvent> {
+        // Their answers would come over the connection.
+        let mut events: Vec<_> = state
+            .outgoing_invites
+            .drain()
+            .map(|(invitee_id, (_, timer))| {
+                timer.abort();
+                EngineEvent::OutgoingInviteEnded {
+                    invitee_id,
+                    outcome: InviteOutcome::NotConnected,
+                }
+            })
+            .collect();
+        events.extend(
+            state
+                .incoming_invites
+                .drain()
+                .map(|(invite_id, (_, timer))| {
+                    timer.abort();
+                    EngineEvent::InviteEnded { invite_id }
+                }),
+        );
+        events.extend(Self::call_after_connection_lost(state));
+        events
+    }
+
+    fn call_after_connection_lost(state: &mut State) -> Vec<EngineEvent> {
         match &state.call {
             CallState::Outgoing { .. } | CallState::Connecting { .. } if state.awaiting_tokens => {
                 vec![
@@ -835,13 +1082,21 @@ impl Inner {
     fn set_muted(&self, muted: bool) {
         let events = {
             let mut state = self.state.lock();
-            let CallState::Active { peer_id, .. } = state.call.clone() else {
-                return;
+            let next = match state.call.clone() {
+                CallState::Active { peer_id, .. } => CallState::Active { peer_id, muted },
+                CallState::InRoom {
+                    room_id, room_name, ..
+                } => CallState::InRoom {
+                    room_id,
+                    room_name,
+                    muted,
+                },
+                _ => return,
             };
             if let Some(active) = &state.active {
                 active.set_muted(muted);
             }
-            vec![state.transition(CallState::Active { peer_id, muted })]
+            vec![state.transition(next)]
         };
         self.emit(events);
     }
@@ -860,10 +1115,11 @@ impl Inner {
                 self.emit([event, EngineEvent::CallEnded]);
                 return;
             }
-            let Some(peer) = state.peer().map(str::to_owned) else {
+            if state.call == CallState::Idle {
                 return;
-            };
-            if notify {
+            }
+            // A room has no other side to tell: leaving it is enough.
+            if let (true, Some(peer)) = (notify, state.peer().map(str::to_owned)) {
                 state.send(ClientMessage::CallEnd {
                     participant_id: peer,
                 });
@@ -889,6 +1145,7 @@ impl Inner {
                 self.on_incoming_call_handled(caller_id)
             }
             ServerMessage::CalleeOffline { callee_id } => {
+                self.end_invite(&callee_id, None, InviteOutcome::Offline, false);
                 self.fail_outgoing(Some(&callee_id), CallFailure::Offline)
             }
             ServerMessage::CallReject { reason } => {
@@ -920,10 +1177,7 @@ impl Inner {
             }
             ServerMessage::PresenceCheck { room } => {
                 let state = self.state.lock();
-                let in_call = matches!(
-                    state.call,
-                    CallState::Connecting { .. } | CallState::Active { .. }
-                );
+                let in_call = state.in_call();
                 state.send(ClientMessage::PresenceAck { room, in_call });
             }
             ServerMessage::TeammatesChanged => self.emit([EngineEvent::TeammatesChanged]),
@@ -932,10 +1186,7 @@ impl Inner {
                 request_id,
             } => {
                 // Only the device that's in the call is asked.
-                let in_call = matches!(
-                    self.state.lock().call,
-                    CallState::Connecting { .. } | CallState::Active { .. }
-                );
+                let in_call = self.state.lock().in_call();
                 if in_call {
                     self.emit([EngineEvent::JoinRequested {
                         requester_id,
@@ -956,6 +1207,38 @@ impl Inner {
                     _ => CallFailure::Rejected,
                 };
                 self.stop_asking(&request_id, failure);
+            }
+            ServerMessage::IncomingInvite {
+                inviter_id,
+                invite_id,
+                initiated_at,
+            } => self.on_incoming_invite(inviter_id, invite_id, initiated_at),
+            ServerMessage::InviteCancel { invite_id, .. } => {
+                let pending = self.state.lock().incoming_invites.remove(&invite_id);
+                if let Some((_, timer)) = pending {
+                    timer.abort();
+                    self.emit([EngineEvent::InviteEnded { invite_id }]);
+                }
+            }
+            ServerMessage::InviteAccept {
+                invitee_id,
+                invite_id,
+            } => self.end_invite(
+                &invitee_id,
+                Some(&invite_id),
+                InviteOutcome::Accepted,
+                false,
+            ),
+            ServerMessage::InviteReject {
+                invitee_id,
+                invite_id,
+                reason,
+            } => {
+                let outcome = match reason.as_deref() {
+                    Some("in-call") => InviteOutcome::Busy,
+                    _ => InviteOutcome::Rejected,
+                };
+                self.end_invite(&invitee_id, Some(&invite_id), outcome, false);
             }
             ServerMessage::Error { message } => self.emit([EngineEvent::ServerError { message }]),
             ServerMessage::Other(_) => {}
@@ -1065,37 +1348,74 @@ impl Inner {
             (event, generation)
         };
         self.emit([event]);
+        self.join_through(generation, answerer_id);
+    }
 
+    /// Joins the call `peer_id` is in, with tokens from the server over HTTP
+    /// (it checks that we were let in or invited). The call may be in one of
+    /// the team's rooms.
+    fn join_through(self: &Arc<Self>, generation: u64, peer_id: String) {
         let engine = self.clone();
         self.runtime.spawn(async move {
-            match engine.api.join_call(&answerer_id).await {
-                Ok(tokens) => engine.on_call_tokens(
-                    Tokens {
-                        audio: tokens.audio_token,
-                        video: tokens.video_token,
-                    },
-                    answerer_id,
-                ),
-                Err(e) => {
-                    let e = engine.check_session(Err::<(), _>(e)).unwrap_err();
-                    let events = {
-                        let mut state = engine.state.lock();
-                        if state.generation != generation || !state.awaiting_tokens {
-                            return;
-                        }
-                        vec![
-                            state.transition(CallState::Idle),
-                            EngineEvent::CallFailed {
-                                failure: CallFailure::Media {
-                                    message: format!("joining the call: {e}"),
-                                },
-                            },
-                        ]
-                    };
-                    engine.emit(events);
-                }
+            match engine.api.join_call(&peer_id).await {
+                Ok(tokens) => engine.joined_over_http(generation, Target::Peer(peer_id), tokens),
+                Err(e) => engine.http_join_failed(generation, e, "joining the call"),
             }
         });
+    }
+
+    /// Tokens asked for over HTTP are here: join with them, in the room
+    /// they name if there is one, else in `target`.
+    fn joined_over_http(
+        self: &Arc<Self>,
+        generation: u64,
+        target: Target,
+        tokens: api::CallTokens,
+    ) {
+        let target = match tokens.room {
+            Some(room) => Target::Room {
+                id: room.id,
+                name: room.name,
+            },
+            None => target,
+        };
+        let event = {
+            let mut state = self.state.lock();
+            if state.generation != generation || !state.awaiting_tokens {
+                return;
+            }
+            state.begin_media(&target, self.external_media)
+        };
+        self.emit([event]);
+        self.spawn_media(
+            generation,
+            target,
+            Tokens {
+                audio: tokens.audio_token,
+                video: tokens.video_token,
+            },
+        );
+    }
+
+    fn http_join_failed(&self, generation: u64, error: EngineError, what: &str) {
+        let error = self.check_session(Err::<(), _>(error)).unwrap_err();
+        let events = {
+            let mut state = self.state.lock();
+            if state.generation != generation || !state.awaiting_tokens {
+                return;
+            }
+            let failure = match error {
+                EngineError::Server { status: 402 } => CallFailure::TrialEnded,
+                e => CallFailure::Media {
+                    message: format!("{what}: {e}"),
+                },
+            };
+            vec![
+                state.transition(CallState::Idle),
+                EngineEvent::CallFailed { failure },
+            ]
+        };
+        self.emit(events);
     }
 
     /// Our request to join is over without getting in.
@@ -1129,18 +1449,16 @@ impl Inner {
                 log::info!("engine: tokens for a call on another device, ignoring");
                 return;
             }
-            if let Some(timer) = state.timer.take() {
-                timer.abort();
-            }
-            let event = state.transition(CallState::Connecting {
-                peer_id: participant.clone(),
-            });
-            state.awaiting_tokens = false;
-            state.media_pending = self.external_media;
+            let event = state.begin_media(&Target::Peer(participant.clone()), self.external_media);
             (vec![event], state.generation)
         };
         self.emit(events);
+        self.spawn_media(generation, Target::Peer(participant), tokens);
+    }
 
+    /// Joins the call's media: hands it to the app with external media, or
+    /// connects to LiveKit.
+    fn spawn_media(self: &Arc<Self>, generation: u64, target: Target, tokens: Tokens) {
         let engine = self.clone();
         self.runtime.spawn(async move {
             if engine.external_media {
@@ -1163,21 +1481,18 @@ impl Inner {
                 }
                 Err(e) => Err(format!("asking for the call server: {e}")),
             };
-            engine.joined(generation, participant, joined).await;
+            engine.joined(generation, target, joined).await;
         });
     }
 
-    async fn joined(&self, generation: u64, peer_id: String, joined: Result<ActiveCall, String>) {
+    async fn joined(&self, generation: u64, target: Target, joined: Result<ActiveCall, String>) {
         match joined {
             Ok(active) => {
                 let outcome = {
                     let mut state = self.state.lock();
                     if state.generation == generation {
                         state.active = Some(active);
-                        Ok(state.transition(CallState::Active {
-                            peer_id,
-                            muted: false,
-                        }))
+                        Ok(state.transition(target.joined(false)))
                     } else {
                         Err(active)
                     }
@@ -1195,9 +1510,11 @@ impl Inner {
                     if state.generation != generation {
                         return;
                     }
-                    state.send(ClientMessage::CallEnd {
-                        participant_id: peer_id,
-                    });
+                    if let Target::Peer(peer_id) = target {
+                        state.send(ClientMessage::CallEnd {
+                            participant_id: peer_id,
+                        });
+                    }
                     vec![
                         state.transition(CallState::Idle),
                         EngineEvent::CallFailed {
@@ -1251,14 +1568,20 @@ impl Inner {
     fn media_joined(&self, muted: bool) {
         let events = {
             let mut state = self.state.lock();
-            let CallState::Connecting { peer_id } = state.call.clone() else {
-                return;
+            let next = match state.call.clone() {
+                CallState::Connecting { peer_id } => CallState::Active { peer_id, muted },
+                CallState::JoiningRoom { room_id, room_name } => CallState::InRoom {
+                    room_id,
+                    room_name,
+                    muted,
+                },
+                _ => return,
             };
             if !state.media_pending {
                 return;
             }
             state.media_pending = false;
-            vec![state.transition(CallState::Active { peer_id, muted })]
+            vec![state.transition(next)]
         };
         self.emit(events);
     }
@@ -1275,12 +1598,14 @@ impl Inner {
             if state.generation != generation || !state.media_pending {
                 return;
             }
-            let Some(peer) = state.peer().map(str::to_owned) else {
+            if state.call == CallState::Idle {
                 return;
-            };
-            state.send(ClientMessage::CallEnd {
-                participant_id: peer,
-            });
+            }
+            if let Some(peer) = state.peer().map(str::to_owned) {
+                state.send(ClientMessage::CallEnd {
+                    participant_id: peer,
+                });
+            }
             vec![
                 state.transition(CallState::Idle),
                 EngineEvent::CallFailed {
@@ -1292,10 +1617,7 @@ impl Inner {
     }
 
     fn media_ended(&self) {
-        let in_call = matches!(
-            self.state.lock().call,
-            CallState::Connecting { .. } | CallState::Active { .. }
-        );
+        let in_call = self.state.lock().in_call();
         if in_call {
             self.end_call_locally(true);
         }
@@ -1303,21 +1625,221 @@ impl Inner {
 
     /// Joins our own call, which runs on another of our devices; LiveKit then
     /// drops that one (the same identity), which sees `MovedElsewhere`.
-    fn take_over(self: &Arc<Self>, tokens: Tokens, peer_id: String) {
-        let event = {
+    fn take_over(self: &Arc<Self>, tokens: Tokens, target: Target) {
+        let (event, generation) = {
             let mut state = self.state.lock();
             if state.call != CallState::Idle {
                 log::warn!("engine: not taking over a call while in {:?}", state.call);
                 return;
             }
-            let event = state.transition(CallState::Connecting {
-                peer_id: peer_id.clone(),
-            });
-            state.awaiting_tokens = true;
-            event
+            let event = state.transition(target.joining());
+            state.media_pending = self.external_media;
+            (event, state.generation)
         };
         self.emit([event]);
-        self.on_call_tokens(tokens, peer_id);
+        self.spawn_media(generation, target, tokens);
+    }
+
+    // ---- Rooms ----
+
+    fn join_room(self: &Arc<Self>, room_id: String, room_name: String) {
+        let (event, generation) = {
+            let mut state = self.state.lock();
+            if state.call != CallState::Idle {
+                log::warn!("engine: already in a call, not joining room {room_id}");
+                return;
+            }
+            let event = state.transition(CallState::JoiningRoom {
+                room_id: room_id.clone(),
+                room_name: room_name.clone(),
+            });
+            state.awaiting_tokens = true;
+            let generation = state.generation;
+            state.timer = Some(self.after(TOKENS_WAIT, move |engine| {
+                engine.tokens_timed_out(generation)
+            }));
+            (event, generation)
+        };
+        self.emit([event]);
+
+        let engine = self.clone();
+        self.runtime.spawn(async move {
+            match engine.api.room_tokens(&room_id).await {
+                Ok(tokens) => engine.joined_over_http(
+                    generation,
+                    Target::Room {
+                        id: room_id,
+                        name: room_name,
+                    },
+                    tokens,
+                ),
+                Err(e) => engine.http_join_failed(generation, e, "joining the room"),
+            }
+        });
+    }
+
+    // ---- Invites ----
+
+    fn invite(self: &Arc<Self>, teammate_id: String) {
+        let mut state = self.state.lock();
+        if !matches!(
+            state.call,
+            CallState::Active { .. } | CallState::InRoom { .. }
+        ) {
+            log::warn!("engine: not in a call, not inviting {teammate_id}");
+            return;
+        }
+        if state.outgoing_invites.contains_key(&teammate_id) {
+            return;
+        }
+        let invite_id = new_request_id(state.generation);
+        if state.connection != ConnectionState::Connected
+            || !state.send(ClientMessage::InviteRequest {
+                invitee_id: teammate_id.clone(),
+                invite_id: invite_id.clone(),
+            })
+        {
+            drop(state);
+            self.emit([EngineEvent::OutgoingInviteEnded {
+                invitee_id: teammate_id,
+                outcome: InviteOutcome::NotConnected,
+            }]);
+            return;
+        }
+        let (invitee, id) = (teammate_id.clone(), invite_id.clone());
+        let timer = self.after(OUTGOING_RING, move |engine| {
+            engine.end_invite(&invitee, Some(&id), InviteOutcome::NoAnswer, true)
+        });
+        state
+            .outgoing_invites
+            .insert(teammate_id, (invite_id, timer));
+    }
+
+    /// Our invite to `invitee_id` is over (that one, if `invite_id` names
+    /// it); `cancel` tells them.
+    fn end_invite(
+        &self,
+        invitee_id: &str,
+        invite_id: Option<&str>,
+        outcome: InviteOutcome,
+        cancel: bool,
+    ) {
+        let event = {
+            let mut state = self.state.lock();
+            match state.outgoing_invites.get(invitee_id) {
+                Some((id, _)) if invite_id.is_none_or(|wanted| wanted == id) => {}
+                _ => return,
+            }
+            let Some((id, timer)) = state.outgoing_invites.remove(invitee_id) else {
+                return;
+            };
+            timer.abort();
+            if cancel {
+                state.send(ClientMessage::InviteCancel {
+                    invitee_id: invitee_id.to_owned(),
+                    invite_id: id,
+                });
+            }
+            EngineEvent::OutgoingInviteEnded {
+                invitee_id: invitee_id.to_owned(),
+                outcome,
+            }
+        };
+        self.emit([event]);
+    }
+
+    fn on_incoming_invite(
+        self: &Arc<Self>,
+        inviter_id: String,
+        invite_id: String,
+        initiated_at: Option<i64>,
+    ) {
+        // One that waited for us while we were offline has lapsed.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or_default();
+        if initiated_at.is_some_and(|at| now - at > INCOMING_RING.as_secs() as i64) {
+            log::info!("engine: invite {invite_id} from {inviter_id} lapsed, ignoring");
+            return;
+        }
+        let event = {
+            let mut state = self.state.lock();
+            if state.call != CallState::Idle {
+                state.send(ClientMessage::InviteAnswer {
+                    inviter_id,
+                    invite_id,
+                    accept: false,
+                    reason: "in-call",
+                });
+                return;
+            }
+            let id = invite_id.clone();
+            let timer = self.after(INCOMING_RING, move |engine| engine.invite_lapsed(&id));
+            if let Some((_, old)) = state
+                .incoming_invites
+                .insert(invite_id.clone(), (inviter_id.clone(), timer))
+            {
+                old.abort();
+            }
+            EngineEvent::InviteReceived {
+                inviter_id,
+                invite_id,
+            }
+        };
+        self.emit([event]);
+    }
+
+    fn invite_lapsed(&self, invite_id: &str) {
+        let lapsed = self.state.lock().incoming_invites.remove(invite_id);
+        if lapsed.is_some() {
+            self.emit([EngineEvent::InviteEnded {
+                invite_id: invite_id.to_owned(),
+            }]);
+        }
+    }
+
+    fn answer_invite(self: &Arc<Self>, inviter_id: String, invite_id: String, accept: bool) {
+        let (event, generation) = {
+            let mut state = self.state.lock();
+            // Lapsed or taken back: nothing to answer.
+            let Some((_, timer)) = state.incoming_invites.remove(&invite_id) else {
+                return;
+            };
+            timer.abort();
+            if !accept || state.call != CallState::Idle {
+                state.send(ClientMessage::InviteAnswer {
+                    inviter_id,
+                    invite_id,
+                    accept: false,
+                    reason: if accept { "in-call" } else { "rejected" },
+                });
+                return;
+            }
+            if !state.send(ClientMessage::InviteAnswer {
+                inviter_id: inviter_id.clone(),
+                invite_id,
+                accept: true,
+                reason: "",
+            }) {
+                drop(state);
+                self.emit([EngineEvent::CallFailed {
+                    failure: CallFailure::NotConnected,
+                }]);
+                return;
+            }
+            let event = state.transition(CallState::Connecting {
+                peer_id: inviter_id.clone(),
+            });
+            state.awaiting_tokens = true;
+            let generation = state.generation;
+            state.timer = Some(self.after(TOKENS_WAIT, move |engine| {
+                engine.tokens_timed_out(generation)
+            }));
+            (event, generation)
+        };
+        self.emit([event]);
+        self.join_through(generation, inviter_id);
     }
 
     // ---- Timers ----
@@ -1377,12 +1899,15 @@ impl Inner {
             if state.generation != generation || !state.awaiting_tokens {
                 return;
             }
-            let CallState::Connecting { peer_id } = state.call.clone() else {
-                return;
-            };
-            state.send(ClientMessage::CallEnd {
-                participant_id: peer_id,
-            });
+            match state.call.clone() {
+                CallState::Connecting { peer_id } => {
+                    state.send(ClientMessage::CallEnd {
+                        participant_id: peer_id,
+                    });
+                }
+                CallState::JoiningRoom { .. } => {}
+                _ => return,
+            }
             vec![
                 state.transition(CallState::Idle),
                 EngineEvent::CallFailed {
@@ -1860,6 +2385,245 @@ mod tests {
             )
         });
         wait_for(&rx, Duration::from_millis(100), not_connected);
+        assert_eq!(engine.call_state(), CallState::Idle);
+    }
+
+    /// The next message the server gets of `kind`, within a second.
+    fn next_sent(received: &std_mpsc::Receiver<String>, kind: &str) -> serde_json::Value {
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        loop {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            let text = received
+                .recv_timeout(left)
+                .unwrap_or_else(|_| panic!("no {kind} sent"));
+            let message: serde_json::Value = serde_json::from_str(&text).unwrap();
+            if message["type"] == kind {
+                return message["payload"].clone();
+            }
+        }
+    }
+
+    #[test]
+    fn invites_go_out_with_the_call_and_come_in_when_free() {
+        let port = {
+            let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            probe.local_addr().unwrap().port()
+        };
+        let (received_tx, received) = std_mpsc::channel();
+        let (to_client, _) = tokio::sync::broadcast::channel(8);
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+        fake_backend(
+            listener,
+            Arc::new(AtomicBool::new(false)),
+            received_tx,
+            to_client.clone(),
+        );
+        let (engine, rx) = signed_in_engine(&format!("http://127.0.0.1:{port}"));
+        wait_for(&rx, Duration::from_secs(2), |e| {
+            matches!(
+                e,
+                EngineEvent::ConnectionChanged {
+                    state: ConnectionState::Connected
+                }
+            )
+        });
+        let server_says = |text: String| to_client.send(text).unwrap();
+        let in_room = |engine: &HoppEngine| {
+            engine.inner.state.lock().transition(CallState::InRoom {
+                room_id: "room_1".into(),
+                room_name: "Daily".into(),
+                muted: false,
+            });
+        };
+
+        // Not in a call: nothing to invite into.
+        engine.invite("usr_2".into());
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(received.try_iter().all(|m| !m.contains("invite_request")));
+
+        // In a room: the invite goes out, and ends with their answer.
+        in_room(&engine);
+        engine.invite("usr_2".into());
+        let request = next_sent(&received, "invite_request");
+        assert_eq!(request["invitee_id"], "usr_2");
+        let invite_id = request["invite_id"].as_str().unwrap().to_owned();
+        server_says(format!(
+            r#"{{"type":"invite_reject","payload":{{"inviter_id":"usr_me","invitee_id":"usr_2","invite_id":"{invite_id}","reject_reason":"in-call"}}}}"#
+        ));
+        wait_for(
+            &rx,
+            Duration::from_secs(1),
+            |e| matches!(e, EngineEvent::OutgoingInviteEnded { invitee_id, outcome: InviteOutcome::Busy } if invitee_id == "usr_2"),
+        );
+
+        // Leaving the call takes back the invites that are still ringing.
+        engine.invite("usr_3".into());
+        let invite_id = next_sent(&received, "invite_request")["invite_id"].clone();
+        engine.hang_up();
+        let cancel = next_sent(&received, "invite_cancel");
+        assert_eq!(cancel["invitee_id"], "usr_3");
+        assert_eq!(cancel["invite_id"], invite_id);
+        assert_eq!(engine.call_state(), CallState::Idle);
+
+        // Invites to us: shown while free, gone when taken back.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let incoming = |id: &str, at: u64| {
+            format!(
+                r#"{{"type":"incoming_invite","payload":{{"inviter_id":"usr_4","invite_id":"{id}","initiated_at":{at}}}}}"#
+            )
+        };
+        server_says(incoming("i1", now));
+        wait_for(
+            &rx,
+            Duration::from_secs(1),
+            |e| matches!(e, EngineEvent::InviteReceived { inviter_id, invite_id } if inviter_id == "usr_4" && invite_id == "i1"),
+        );
+        server_says(
+            r#"{"type":"invite_cancel","payload":{"inviter_id":"usr_4","invite_id":"i1"}}"#.into(),
+        );
+        wait_for(
+            &rx,
+            Duration::from_secs(1),
+            |e| matches!(e, EngineEvent::InviteEnded { invite_id } if invite_id == "i1"),
+        );
+
+        // One that waited out its minute is ignored; a no goes back.
+        server_says(incoming("i0", now - 120));
+        server_says(incoming("i2", now));
+        let event = wait_for(&rx, Duration::from_secs(1), |e| {
+            matches!(e, EngineEvent::InviteReceived { .. })
+        });
+        assert!(
+            matches!(event, EngineEvent::InviteReceived { ref invite_id, .. } if invite_id == "i2")
+        );
+        engine.answer_invite("usr_4".into(), "i2".into(), false);
+        let reject = next_sent(&received, "invite_reject");
+        assert_eq!(reject["invite_id"], "i2");
+        assert_eq!(reject["reject_reason"], "rejected");
+
+        // In a call: declined on the spot, as busy.
+        in_room(&engine);
+        server_says(incoming("i3", now));
+        let reject = next_sent(&received, "invite_reject");
+        assert_eq!(reject["invite_id"], "i3");
+        assert_eq!(reject["reject_reason"], "in-call");
+        engine.hang_up();
+
+        // Accepted: we say so and join through the inviter. This server
+        // hands out no tokens, so joining fails and the call ends.
+        server_says(incoming("i4", now));
+        wait_for(
+            &rx,
+            Duration::from_secs(1),
+            |e| matches!(e, EngineEvent::InviteReceived { invite_id, .. } if invite_id == "i4"),
+        );
+        engine.answer_invite("usr_4".into(), "i4".into(), true);
+        assert_eq!(next_sent(&received, "invite_accept")["invite_id"], "i4");
+        wait_for(
+            &rx,
+            Duration::from_secs(1),
+            |e| matches!(e, EngineEvent::CallStateChanged { state: CallState::Connecting { peer_id } } if peer_id == "usr_4"),
+        );
+        wait_for(&rx, Duration::from_secs(5), |e| {
+            matches!(
+                e,
+                EngineEvent::CallFailed {
+                    failure: CallFailure::Media { .. }
+                }
+            )
+        });
+        assert_eq!(engine.call_state(), CallState::Idle);
+    }
+
+    #[test]
+    fn rooms_are_joined_and_left_without_a_peer() {
+        let (tx, rx) = std_mpsc::channel();
+        let engine = HoppEngine::with_external_media(
+            "127.0.0.1:9".into(),
+            Arc::new(Recorder(Mutex::new(tx))),
+        )
+        .unwrap();
+
+        // Tokens over HTTP that name a room put the call in it.
+        let generation = {
+            let mut state = engine.inner.state.lock();
+            state.transition(CallState::Connecting {
+                peer_id: "usr_2".into(),
+            });
+            state.awaiting_tokens = true;
+            state.generation
+        };
+        engine.inner.joined_over_http(
+            generation,
+            Target::Peer("usr_2".into()),
+            api::CallTokens {
+                audio_token: "a".into(),
+                video_token: "v".into(),
+                participant: String::new(),
+                room: Some(api::RoomInfo {
+                    id: "room_1".into(),
+                    name: "Daily".into(),
+                }),
+            },
+        );
+        let joining = CallState::JoiningRoom {
+            room_id: "room_1".into(),
+            room_name: "Daily".into(),
+        };
+        assert_eq!(engine.call_state(), joining);
+
+        // The app joined it, muted; unmuting and leaving stay in the room.
+        engine.media_joined(true);
+        let in_room = |muted| CallState::InRoom {
+            room_id: "room_1".into(),
+            room_name: "Daily".into(),
+            muted,
+        };
+        assert_eq!(engine.call_state(), in_room(true));
+        engine.set_muted(false);
+        assert_eq!(engine.call_state(), in_room(false));
+        engine.media_ended();
+        assert_eq!(engine.call_state(), CallState::Idle);
+        wait_for(&rx, Duration::from_secs(1), |e| {
+            matches!(e, EngineEvent::CallEnded)
+        });
+
+        // A room the trial doesn't cover any more.
+        let generation = {
+            let mut state = engine.inner.state.lock();
+            state.transition(joining);
+            state.awaiting_tokens = true;
+            state.generation
+        };
+        engine
+            .inner
+            .http_join_failed(generation, EngineError::Server { status: 402 }, "joining");
+        wait_for(&rx, Duration::from_secs(1), |e| {
+            matches!(
+                e,
+                EngineEvent::CallFailed {
+                    failure: CallFailure::TrialEnded
+                }
+            )
+        });
+
+        // Without a server, joining fails with the reason.
+        engine.join_room("room_2".into(), "Standup".into());
+        assert!(matches!(
+            engine.call_state(),
+            CallState::JoiningRoom { ref room_id, .. } if room_id == "room_2"
+        ));
+        wait_for(&rx, Duration::from_secs(5), |e| {
+            matches!(
+                e,
+                EngineEvent::CallFailed {
+                    failure: CallFailure::Media { .. }
+                }
+            )
+        });
         assert_eq!(engine.call_state(), CallState::Idle);
     }
 }

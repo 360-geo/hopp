@@ -27,13 +27,17 @@ struct CallView: View {
 
     private var peerId: String? {
         switch model.callState {
-        case .idle: return nil
+        case .idle, .joiningRoom, .inRoom: return nil
         case .outgoing(let id, _), .asking(let id), .incoming(let id), .connecting(let id): return id
         case .active(let id, _): return id
         }
     }
 
     private var peerName: String {
+        switch model.callState {
+        case .joiningRoom(_, let room), .inRoom(_, let room, _): return room
+        default: break
+        }
         guard let peerId else { return "" }
         return model.teammate(peerId)?.name ?? model.participants.first ?? "Teammate"
     }
@@ -45,8 +49,8 @@ struct CallView: View {
         case .outgoing(_, let ringing): Text(ringing ? "Ringing…" : "Calling…")
         case .asking: Text("Asking to join…")
         case .incoming: Text("Incoming call")
-        case .connecting: Text("Connecting…")
-        case .active:
+        case .connecting, .joiningRoom: Text("Connecting…")
+        case .active, .inRoom:
             if let start = model.callStartedAt {
                 TimelineView(.periodic(from: start, by: 1)) { context in
                     Text(Duration.seconds(context.date.timeIntervalSince(start)),
@@ -64,7 +68,7 @@ struct CallView: View {
                 RoundButton(systemImage: "phone.down.fill", label: "Decline", tint: .red) { model.reject() }
                 RoundButton(systemImage: "phone.fill", label: "Accept", tint: .green) { model.accept() }
             }
-        case .active(_, let muted):
+        case .active(_, let muted), .inRoom(_, _, let muted):
             HStack(spacing: 32) {
                 RoundButton(systemImage: muted ? "mic.slash.fill" : "mic.fill",
                             label: muted ? "Unmute" : "Mute",
@@ -73,7 +77,7 @@ struct CallView: View {
                 speaker
                 RoundButton(systemImage: "phone.down.fill", label: "End", tint: .red) { model.hangUp() }
             }
-        case .outgoing, .asking, .connecting:
+        case .outgoing, .asking, .connecting, .joiningRoom:
             // The speaker from the start, for the ringing too.
             HStack(spacing: 60) {
                 speaker

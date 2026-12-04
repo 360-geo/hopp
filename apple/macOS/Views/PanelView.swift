@@ -44,6 +44,9 @@ private struct SignedInView: View {
                 }
             }
             .padding(12)
+            if model.connected || !model.rooms.isEmpty {
+                RoomsSection()
+            }
             TeammateList()
         }
     }
@@ -106,25 +109,53 @@ private struct CallCard: View {
             card(name: name(id), status: "Connecting…") {
                 hangUpButton
             }
+        case .joiningRoom(_, let room):
+            card(name: room, isRoom: true, status: "Joining…") {
+                hangUpButton
+            }
         case .active(let id, _):
-            card(name: name(id), status: activeStatus) {
-                HStack(spacing: 8) {
-                    toggle(model.micMuted ? "mic.slash.fill" : "mic.fill", on: !model.micMuted,
-                           help: model.micMuted ? "Unmute" : "Mute") { model.toggleMute() }
-                    toggle("rectangle.inset.filled.on.rectangle", on: model.sharingScreen,
-                           help: model.sharingScreen ? "Stop sharing" : "Share your screen") { model.toggleScreenShare() }
-                    toggle(model.cameraOn ? "video.fill" : "video.slash.fill", on: model.cameraOn,
-                           help: model.cameraOn ? "Turn the camera off" : "Turn the camera on") { model.toggleCamera() }
+            card(name: name(id), status: activeStatus(nobody: "Waiting for them to join…")) {
+                controls
+            }
+        case .inRoom(_, let room, _):
+            card(name: room, isRoom: true, status: activeStatus(nobody: "Nobody else here yet")) {
+                controls
+            }
+        }
+    }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                toggle(model.micMuted ? "mic.slash.fill" : "mic.fill", on: !model.micMuted,
+                       help: model.micMuted ? "Unmute" : "Mute") { model.toggleMute() }
+                toggle("rectangle.inset.filled.on.rectangle", on: model.sharingScreen,
+                       help: model.sharingScreen ? "Stop sharing" : "Share your screen") { model.toggleScreenShare() }
+                toggle(model.cameraOn ? "video.fill" : "video.slash.fill", on: model.cameraOn,
+                       help: model.cameraOn ? "Turn the camera off" : "Turn the camera on") { model.toggleCamera() }
+                Spacer()
+                hangUpButton
+            }
+            ForEach(model.inviting.sorted(), id: \.self) { id in
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Inviting \(model.teammate(id)?.firstName ?? "a teammate")…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     Spacer()
-                    hangUpButton
+                    if let teammate = model.teammate(id) {
+                        Button("Cancel") { model.cancelInvite(teammate) }
+                            .buttonStyle(.link)
+                            .font(.caption)
+                    }
                 }
             }
         }
     }
 
-    private var activeStatus: String {
+    private func activeStatus(nobody: String) -> String {
         let names = model.others.map(\.name).filter { !$0.isEmpty }
-        if names.isEmpty { return "Waiting for them to join…" }
+        if names.isEmpty { return nobody }
         if let started = model.callStartedAt {
             return "With \(names.formatted(.list(type: .and))) · since \(started.formatted(date: .omitted, time: .shortened))"
         }
@@ -133,10 +164,17 @@ private struct CallCard: View {
 
     private var hangUpButton: some View {
         Button(role: .destructive) { model.hangUp() } label: {
-            Label("Hang up", systemImage: "phone.down.fill")
+            Label(inRoom ? "Leave" : "Hang up", systemImage: "phone.down.fill")
         }
         .buttonStyle(.borderedProminent)
         .tint(.red)
+    }
+
+    private var inRoom: Bool {
+        switch model.callState {
+        case .joiningRoom, .inRoom: true
+        default: false
+        }
     }
 
     private func name(_ id: String) -> String {
@@ -152,10 +190,15 @@ private struct CallCard: View {
         .help(help)
     }
 
-    private func card(name: String, status: String, @ViewBuilder actions: () -> some View) -> some View {
+    private func card(name: String, isRoom: Bool = false, status: String,
+                      @ViewBuilder actions: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Avatar(name: name, size: 34)
+                if isRoom {
+                    RoomIcon(size: 34)
+                } else {
+                    Avatar(name: name, size: 34)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.headline)
                     Text(status).font(.caption).foregroundStyle(.secondary)
@@ -232,30 +275,71 @@ private struct TeammateRow: View {
                 Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            if teammate.isInCall {
-                Button {
-                    model.askToJoin(teammate)
-                } label: {
-                    Label("Ask to join", systemImage: "phone.arrow.down.left.fill")
-                }
-                .buttonStyle(.bordered)
-                .disabled(!canStart)
-                .help(canStart ? "Ask to join \(teammate.firstName)'s call" : status)
-            } else {
-                Button {
-                    model.call(teammate)
-                } label: {
-                    Label("Call", systemImage: "phone.fill")
-                }
-                .buttonStyle(.bordered)
-                .disabled(!canStart || !teammate.isActive)
-                .help(canStart && teammate.isActive ? "Call \(teammate.firstName)" : status)
-            }
+            action
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .background(hovering ? Color.primary.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 8))
         .onHover { hovering = $0 }
+    }
+
+    @ViewBuilder private var action: some View {
+        if model.inCall {
+            if inOurCall {
+                EmptyView()
+            } else if model.inviting.contains(teammate.id) {
+                Button {
+                    model.cancelInvite(teammate)
+                } label: {
+                    Label("Inviting…", systemImage: "xmark")
+                }
+                .buttonStyle(.bordered)
+                .help("Take back the invite")
+            } else {
+                let invitable = model.connected && teammate.isActive && !teammate.isInCall
+                Button {
+                    model.invite(teammate)
+                } label: {
+                    Label("Invite", systemImage: "person.badge.plus")
+                }
+                .buttonStyle(.bordered)
+                .disabled(!invitable)
+                .help(invitable ? "Invite \(teammate.firstName) into your call" : status)
+            }
+        } else if let room = model.room(of: teammate) {
+            Button {
+                model.joinRoom(room)
+            } label: {
+                Label("Join", systemImage: "arrow.right.circle.fill")
+            }
+            .buttonStyle(.bordered)
+            .disabled(!canStart)
+            .help(canStart ? "Join \(room.name)" : status)
+        } else if teammate.isInCall {
+            Button {
+                model.askToJoin(teammate)
+            } label: {
+                Label("Ask to join", systemImage: "phone.arrow.down.left.fill")
+            }
+            .buttonStyle(.bordered)
+            .disabled(!canStart)
+            .help(canStart ? "Ask to join \(teammate.firstName)'s call" : status)
+        } else {
+            Button {
+                model.call(teammate)
+            } label: {
+                Label("Call", systemImage: "phone.fill")
+            }
+            .buttonStyle(.bordered)
+            .disabled(!canStart || !teammate.isActive)
+            .help(canStart && teammate.isActive ? "Call \(teammate.firstName)" : status)
+        }
+    }
+
+    /// In the call we're in.
+    private var inOurCall: Bool {
+        model.others.contains { $0.userID == teammate.id }
+            || (model.profile.map { teammate.callPeerIds.contains($0.id) } ?? false)
     }
 
     /// While we're free and connected.
@@ -266,6 +350,171 @@ private struct TeammateRow: View {
     }
 
     private var status: String { model.status(of: teammate) }
+}
+
+// MARK: - Rooms
+
+/// The team's rooms: join one, or make, rename and delete them.
+private struct RoomsSection: View {
+    @Environment(MacModel.self) private var model
+    @State private var adding = false
+    @State private var newName = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text("Rooms")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    newName = ""
+                    adding = true
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("New room")
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 2)
+            ForEach(model.rooms, id: \.id) { room in
+                RoomRow(room: room)
+            }
+            .padding(.horizontal, 8)
+            if adding {
+                HStack(spacing: 6) {
+                    TextField("Room name", text: $newName)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(create)
+                        .onExitCommand { adding = false }
+                    Button("Add", action: create)
+                        .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button("Cancel") { adding = false }
+                        .buttonStyle(.link)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 4)
+            } else if model.rooms.isEmpty {
+                Text("No rooms yet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+            }
+            Divider().padding(.top, 8)
+        }
+    }
+
+    private func create() {
+        let name = newName
+        adding = false
+        Task { await model.createRoom(named: name) }
+    }
+}
+
+private struct RoomRow: View {
+    @Environment(MacModel.self) private var model
+    let room: Room
+    @State private var hovering = false
+    @State private var renaming = false
+    @State private var newName = ""
+    @State private var confirmingDelete = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            RoomIcon(size: 32)
+            if renaming {
+                TextField("Room name", text: $newName)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(rename)
+                    .onExitCommand { renaming = false }
+                Button("Save", action: rename)
+            } else if confirmingDelete {
+                Text("Delete \(room.name)?").lineLimit(1)
+                Spacer()
+                Button("Cancel") { confirmingDelete = false }
+                    .buttonStyle(.link)
+                Button("Delete", role: .destructive) {
+                    confirmingDelete = false
+                    Task { await model.deleteRoom(room) }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+            } else {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(room.name).lineLimit(1)
+                    Text(people).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                if isOurs {
+                    Text("You're here").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Button {
+                        model.joinRoom(room)
+                    } label: {
+                        Label("Join", systemImage: "arrow.right.circle.fill")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(!canJoin)
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(hovering ? Color.primary.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .onHover { hovering = $0 }
+        .contextMenu {
+            Button("Rename…") {
+                newName = room.name
+                renaming = true
+            }
+            Button("Delete…", role: .destructive) { confirmingDelete = true }
+                .disabled(!room.participantIds.isEmpty)
+        }
+    }
+
+    /// "Jan & Kees", or "Empty".
+    private var people: String {
+        let names = room.participantIds.map { id in
+            id == model.profile?.id ? "You" : model.teammate(id)?.firstName ?? "Someone"
+        }
+        return names.isEmpty ? "Empty" : names.formatted(.list(type: .and))
+    }
+
+    private var isOurs: Bool {
+        if case .inRoom(let id, _, _) = model.callState { return id == room.id }
+        if case .joiningRoom(let id, _) = model.callState { return id == room.id }
+        return false
+    }
+
+    private var canJoin: Bool {
+        guard model.connected else { return false }
+        if case .idle = model.callState { return true }
+        return false
+    }
+
+    private func rename() {
+        let name = newName
+        renaming = false
+        Task { await model.renameRoom(room, to: name) }
+    }
+}
+
+/// A room's mark, where a teammate has an avatar.
+struct RoomIcon: View {
+    var size: CGFloat = 40
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.28)
+            .fill(Color.accentColor.opacity(0.15))
+            .frame(width: size, height: size)
+            .overlay {
+                Image(systemName: "person.3.fill")
+                    .font(.system(size: size * 0.32, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+            }
+    }
 }
 
 // MARK: - Banners
@@ -414,6 +663,60 @@ struct JoinRequestsView: View {
         VStack(spacing: 10) {
             ForEach(model.joinRequests) { request in
                 JoinRequestView(request: request)
+            }
+        }
+        .padding(14)
+    }
+}
+
+// MARK: - Invites into a teammate's call
+
+/// A teammate inviting us into their call: join, or not.
+struct InviteView: View {
+    @Environment(MacModel.self) private var model
+    let invite: Invite
+
+    var body: some View {
+        let inviter = model.teammate(invite.inviterID)
+        let name = inviter?.name ?? "A teammate"
+        HStack(spacing: 12) {
+            Avatar(name: name, size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.headline)
+                Text(inviter.flatMap { model.room(of: $0) }.map { "invites you to \($0.name)" }
+                     ?? "invites you to their call")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button {
+                model.answer(invite, join: false)
+            } label: {
+                Image(systemName: "xmark").frame(width: 20, height: 18)
+            }
+            .buttonStyle(.bordered)
+            .help("Not now")
+            Button {
+                model.answer(invite, join: true)
+            } label: {
+                Image(systemName: "phone.fill").frame(width: 20, height: 18)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.green)
+            .help("Join")
+            .keyboardShortcut(.defaultAction)
+        }
+    }
+}
+
+/// The corner panel's list of them.
+struct InvitesView: View {
+    @Environment(MacModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ForEach(model.invites) { invite in
+                InviteView(invite: invite)
             }
         }
         .padding(14)

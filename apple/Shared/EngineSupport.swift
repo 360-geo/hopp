@@ -75,6 +75,27 @@ extension CallFailure {
     }
 }
 
+extension InviteOutcome {
+    /// What to tell the user about their invite to `name`, if anything.
+    func message(name: String) -> String? {
+        switch self {
+        case .accepted, .cancelled: nil
+        case .rejected: "\(name) declined your invite."
+        case .busy: "\(name) is in another call."
+        case .offline: "\(name) is offline."
+        case .noAnswer: "\(name) didn't answer your invite."
+        case .notConnected: "No connection to the Hopp server, so the invite didn't go out."
+        }
+    }
+}
+
+/// A teammate inviting us into their call.
+struct Invite: Identifiable, Hashable {
+    let inviterID: String
+    let inviteID: String
+    var id: String { inviteID }
+}
+
 /// Someone asking to join the call we're in.
 struct JoinRequest: Identifiable, Hashable {
     let requesterID: String

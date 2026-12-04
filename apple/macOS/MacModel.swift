@@ -23,6 +23,30 @@ final class MacModel {
     private(set) var callState: CallState = .idle
     /// Our call on another device, which this Mac can take over.
     private(set) var callElsewhere: CallElsewhere?
+    /// The team's rooms, with who's in them.
+    private(set) var rooms: [Room] = []
+    /// Teammates inviting us into their call, waiting for our answer.
+    private(set) var invites: [Invite] = [] {
+        didSet {
+            onInvitesChanged?(invites)
+            if invites.isEmpty, !isRinging { sounds.stop(.incomingCall) }
+        }
+    }
+    /// Teammates we invited into our call, while it rings for them.
+    private(set) var inviting: Set<String> = []
+
+    /// In a call or a room, past connecting.
+    var inCall: Bool {
+        switch callState {
+        case .active, .inRoom: true
+        default: false
+        }
+    }
+
+    private var isRinging: Bool {
+        if case .incoming = callState { return true }
+        return false
+    }
 
     // The call as hopp_core sees it.
     /// The others in the call, by what hopp_core reports.
@@ -62,6 +86,8 @@ final class MacModel {
     var onIncomingCall: ((_ caller: Teammate?, _ callerID: String?) -> Void)?
     /// Shows the people asking to join our call, or hides them (empty).
     var onJoinRequestsChanged: (([JoinRequest]) -> Void)?
+    /// Shows the invites into teammates' calls, or hides them (empty).
+    var onInvitesChanged: (([Invite]) -> Void)?
     /// The Dock icon: shown while viewing a teammate's screen, as Settings say.
     var onDockIconWanted: ((Bool) -> Void)?
 
@@ -144,6 +170,7 @@ final class MacModel {
         isSignedIn = false
         profile = nil
         teammates = []
+        rooms = []
         callElsewhere = nil
     }
 
@@ -168,6 +195,13 @@ final class MacModel {
         } catch {
             log.error("refresh failed: \(error, privacy: .public)")
         }
+        do {
+            rooms = try await engine.rooms().sorted {
+                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }
+        } catch {
+            log.error("listing rooms failed: \(error, privacy: .public)")
+        }
     }
 
     func teammate(_ id: String) -> Teammate? {
@@ -186,31 +220,97 @@ final class MacModel {
         return names.isEmpty ? "In a call" : "With \(names.formatted(.list(type: .and)))"
     }
 
+    // MARK: Rooms
+
+    /// The room a teammate is in, if they're in one of the team's.
+    func room(of teammate: Teammate) -> Room? {
+        rooms.first { $0.participantIds.contains(teammate.id) }
+            ?? teammate.callRoom.flatMap { name in rooms.first { $0.name == name } }
+    }
+
+    func joinRoom(_ room: Room) {
+        guard readyToCall() else { return }
+        engine?.joinRoom(roomId: room.id, roomName: room.name)
+    }
+
+    func createRoom(named name: String) async {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let engine, !name.isEmpty else { return }
+        do {
+            _ = try await engine.createRoom(name: name)
+            await refresh()
+        } catch {
+            notice = "Couldn't create the room: \(error)"
+        }
+    }
+
+    func renameRoom(_ room: Room, to name: String) async {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let engine, !name.isEmpty, name != room.name else { return }
+        do {
+            try await engine.renameRoom(roomId: room.id, name: name)
+            await refresh()
+        } catch {
+            notice = "Couldn't rename the room: \(error)"
+        }
+    }
+
+    func deleteRoom(_ room: Room) async {
+        guard let engine else { return }
+        do {
+            try await engine.deleteRoom(roomId: room.id)
+            await refresh()
+        } catch {
+            notice = "Couldn't delete the room: \(error)"
+        }
+    }
+
     // MARK: Calls
 
-    func call(_ teammate: Teammate) {
+    /// Whether a call can start: connected, with hopp_core running. Says why not.
+    private func readyToCall() -> Bool {
         guard connected else {
             notice = CallFailure.notConnected.message
-            return
+            return false
         }
         guard core.isRunning else {
             notice = coreProblem ?? "Hopp's call engine isn't running."
-            return
+            return false
         }
+        return true
+    }
+
+    func call(_ teammate: Teammate) {
+        guard readyToCall() else { return }
         engine?.call(teammateId: teammate.id)
     }
 
     /// Asks to join the call a teammate is in; whoever's in it lets us in.
     func askToJoin(_ teammate: Teammate) {
+        guard readyToCall() else { return }
+        engine?.askToJoin(teammateId: teammate.id)
+    }
+
+    /// Invites a teammate into our call; it rings for them for a minute.
+    func invite(_ teammate: Teammate) {
         guard connected else {
             notice = CallFailure.notConnected.message
             return
         }
-        guard core.isRunning else {
-            notice = coreProblem ?? "Hopp's call engine isn't running."
-            return
-        }
-        engine?.askToJoin(teammateId: teammate.id)
+        inviting.insert(teammate.id)
+        engine?.invite(teammateId: teammate.id)
+    }
+
+    func cancelInvite(_ teammate: Teammate) {
+        inviting.remove(teammate.id)
+        engine?.cancelInvite(teammateId: teammate.id)
+    }
+
+    /// Joins the call we're invited to, or declines.
+    func answer(_ invite: Invite, join: Bool) {
+        invites.removeAll { $0 == invite }
+        let join = join && readyToCall()
+        engine?.answerInvite(inviterId: invite.inviterID, inviteId: invite.inviteID, accept: join)
     }
 
     /// Lets someone into our call, or not.
@@ -307,6 +407,18 @@ final class MacModel {
             }
         case .joinRequestEnded(let requestId):
             joinRequests.removeAll { $0.requestID == requestId }
+        case .inviteReceived(let inviterId, let inviteId):
+            let invite = Invite(inviterID: inviterId, inviteID: inviteId)
+            guard !invites.contains(invite) else { return }
+            invites.append(invite)
+            sounds.play(.incomingCall, looping: true)
+        case .inviteEnded(let inviteId):
+            invites.removeAll { $0.inviteID == inviteId }
+        case .outgoingInviteEnded(let inviteeId, let outcome):
+            inviting.remove(inviteeId)
+            if let message = outcome.message(name: teammate(inviteeId)?.firstName ?? "Your teammate") {
+                notice = message
+            }
         }
     }
 
@@ -318,6 +430,13 @@ final class MacModel {
         case .asking: asking = true
         case .idle: break
         default: asking = false
+        }
+        // Busy now: the invites can't be taken any more.
+        if state != .idle, !invites.isEmpty {
+            for invite in invites {
+                engine?.answerInvite(inviterId: invite.inviterID, inviteId: invite.inviteID, accept: false)
+            }
+            invites = []
         }
         switch state {
         case .idle:
@@ -333,6 +452,7 @@ final class MacModel {
             sharingScreen = false
             callStartedAt = nil
             joinRequests = []
+            inviting = []
             endCallActivity()
             hotKeys.unregisterAll()
             onDockIconWanted?(false)
@@ -346,13 +466,13 @@ final class MacModel {
             sounds.play(.ringing, looping: true)
         case .incoming:
             sounds.play(.incomingCall, looping: true)
-        case .connecting:
+        case .connecting, .joiningRoom:
             sounds.stop(.ringing)
             sounds.stop(.incomingCall)
             callElsewhere = nil
             beginCallActivity()
             registerShortcuts()
-        case .active:
+        case .active, .inRoom:
             sounds.stop(.ringing)
             if callStartedAt == nil { callStartedAt = Date() }
         }

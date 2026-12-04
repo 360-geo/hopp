@@ -325,6 +325,8 @@ final class AppModel {
             }
         case .joinRequestEnded(let requestId):
             joinRequests.removeAll { $0.requestID == requestId }
+        case .inviteReceived, .inviteEnded, .outgoingInviteEnded:
+            break // invites are the Mac app's for now
         }
     }
 
@@ -353,10 +355,10 @@ final class AppModel {
         case .incoming(let callerId):
             let name = teammate(callerId)?.name ?? "Teammate"
             callKit.reportIncoming(from: callerId, name: name)
-        case .connecting:
+        case .connecting, .joiningRoom:
             audio.stopSound()
             callKit.connecting()
-        case .active:
+        case .active, .inRoom:
             audio.stopSound()
             callKit.connected()
             if callStartedAt == nil { callStartedAt = Date() }

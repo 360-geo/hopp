@@ -69,6 +69,29 @@ pub(crate) enum ServerMessage {
         requester_id: String,
         request_id: String,
     },
+    /// A teammate in a call invites us into it.
+    IncomingInvite {
+        inviter_id: String,
+        invite_id: String,
+        /// When they invited us, in Unix seconds.
+        initiated_at: Option<i64>,
+    },
+    /// The teammate we invited said yes, and joins.
+    InviteAccept {
+        invitee_id: String,
+        invite_id: String,
+    },
+    /// The teammate we invited said no, or is in another call (`in-call`).
+    InviteReject {
+        invitee_id: String,
+        invite_id: String,
+        reason: Option<String>,
+    },
+    /// The invite to us was taken back.
+    InviteCancel {
+        inviter_id: String,
+        invite_id: String,
+    },
     Error {
         message: String,
     },
@@ -136,6 +159,24 @@ pub(crate) fn parse(raw: &str) -> Option<ServerMessage> {
             requester_id: text(p, "requester_id").unwrap_or_default(),
             request_id: text(p, "request_id")?,
         },
+        "incoming_invite" => ServerMessage::IncomingInvite {
+            inviter_id: text(p, "inviter_id")?,
+            invite_id: text(p, "invite_id")?,
+            initiated_at: p.get("initiated_at").and_then(Value::as_i64),
+        },
+        "invite_accept" => ServerMessage::InviteAccept {
+            invitee_id: text(p, "invitee_id")?,
+            invite_id: text(p, "invite_id")?,
+        },
+        "invite_reject" => ServerMessage::InviteReject {
+            invitee_id: text(p, "invitee_id")?,
+            invite_id: text(p, "invite_id")?,
+            reason: text(p, "reject_reason"),
+        },
+        "invite_cancel" => ServerMessage::InviteCancel {
+            inviter_id: text(p, "inviter_id").unwrap_or_default(),
+            invite_id: text(p, "invite_id")?,
+        },
         "error" => ServerMessage::Error {
             message: text(p, "error").unwrap_or_default(),
         },
@@ -181,6 +222,23 @@ pub(crate) enum ClientMessage {
     JoinRequestCancel {
         request_id: String,
     },
+    /// Invites a teammate into our call.
+    InviteRequest {
+        invitee_id: String,
+        invite_id: String,
+    },
+    /// Joins the call we're invited to, or declines (`reason`).
+    InviteAnswer {
+        inviter_id: String,
+        invite_id: String,
+        accept: bool,
+        reason: &'static str,
+    },
+    /// Takes our invite back.
+    InviteCancel {
+        invitee_id: String,
+        invite_id: String,
+    },
     Ping,
 }
 
@@ -222,6 +280,38 @@ impl ClientMessage {
             Self::JoinRequestCancel { request_id } => {
                 ("join_request_cancel", json!({ "request_id": request_id }))
             }
+            Self::InviteRequest {
+                invitee_id,
+                invite_id,
+            } => (
+                "invite_request",
+                json!({ "invitee_id": invitee_id, "invite_id": invite_id }),
+            ),
+            Self::InviteAnswer {
+                inviter_id,
+                invite_id,
+                accept: true,
+                ..
+            } => (
+                "invite_accept",
+                json!({ "inviter_id": inviter_id, "invite_id": invite_id }),
+            ),
+            Self::InviteAnswer {
+                inviter_id,
+                invite_id,
+                accept: false,
+                reason,
+            } => (
+                "invite_reject",
+                json!({ "inviter_id": inviter_id, "invite_id": invite_id, "reject_reason": reason }),
+            ),
+            Self::InviteCancel {
+                invitee_id,
+                invite_id,
+            } => (
+                "invite_cancel",
+                json!({ "invitee_id": invitee_id, "invite_id": invite_id }),
+            ),
             Self::Ping => ("ping", json!({ "message": "ping" })),
         };
         json!({ "type": kind, "payload": payload }).to_string()
@@ -329,6 +419,60 @@ mod tests {
         assert_eq!(
             answer,
             json!({"type": "join_request_reject", "payload": {"requester_id": "usr_3", "request_id": "r1"}})
+        );
+    }
+
+    #[test]
+    fn parses_and_writes_invites() {
+        assert_eq!(
+            parse(
+                r#"{"type":"incoming_invite","payload":{"inviter_id":"usr_1","invite_id":"i1","initiated_at":1700000000}}"#
+            ),
+            Some(ServerMessage::IncomingInvite {
+                inviter_id: "usr_1".into(),
+                invite_id: "i1".into(),
+                initiated_at: Some(1_700_000_000)
+            })
+        );
+        assert_eq!(
+            parse(
+                r#"{"type":"invite_accept","payload":{"inviter_id":"usr_1","invitee_id":"usr_2","invite_id":"i1"}}"#
+            ),
+            Some(ServerMessage::InviteAccept {
+                invitee_id: "usr_2".into(),
+                invite_id: "i1".into()
+            })
+        );
+        assert_eq!(
+            parse(
+                r#"{"type":"invite_reject","payload":{"inviter_id":"usr_1","invitee_id":"usr_2","invite_id":"i1","reject_reason":"in-call"}}"#
+            ),
+            Some(ServerMessage::InviteReject {
+                invitee_id: "usr_2".into(),
+                invite_id: "i1".into(),
+                reason: Some("in-call".into())
+            })
+        );
+        assert_eq!(
+            parse(r#"{"type":"invite_cancel","payload":{"inviter_id":"usr_1","invite_id":"i1"}}"#),
+            Some(ServerMessage::InviteCancel {
+                inviter_id: "usr_1".into(),
+                invite_id: "i1".into()
+            })
+        );
+        let decline: Value = serde_json::from_str(
+            &ClientMessage::InviteAnswer {
+                inviter_id: "usr_1".into(),
+                invite_id: "i1".into(),
+                accept: false,
+                reason: "in-call",
+            }
+            .to_json(),
+        )
+        .unwrap();
+        assert_eq!(
+            decline,
+            json!({"type": "invite_reject", "payload": {"inviter_id": "usr_1", "invite_id": "i1", "reject_reason": "in-call"}})
         );
     }
 

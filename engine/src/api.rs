@@ -61,7 +61,18 @@ pub(crate) struct CallTokens {
     #[serde(default, rename = "videoToken")]
     pub(crate) video_token: String,
     /// The other side's user id.
+    #[serde(default)]
     pub(crate) participant: String,
+    /// The team's room the call is in, if it's in one.
+    #[serde(default)]
+    pub(crate) room: Option<RoomInfo>,
+}
+
+/// One of the team's rooms, as the server lists it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub(crate) struct RoomInfo {
+    pub(crate) id: String,
+    pub(crate) name: String,
 }
 
 #[derive(Clone)]
@@ -185,6 +196,57 @@ impl Api {
         self.get("api/auth/teammates").await
     }
 
+    pub(crate) async fn rooms(&self) -> Result<Vec<RoomInfo>, EngineError> {
+        self.get("api/auth/rooms").await
+    }
+
+    /// Who's in each room, by room id.
+    pub(crate) async fn rooms_presence(&self) -> Result<HashMap<String, Vec<String>>, EngineError> {
+        #[derive(Deserialize)]
+        struct Response {
+            #[serde(default)]
+            rooms: HashMap<String, Vec<String>>,
+        }
+        let Response { rooms } = self.get("api/auth/rooms/presence").await?;
+        Ok(rooms)
+    }
+
+    /// The tokens for joining a room.
+    pub(crate) async fn room_tokens(&self, room_id: &str) -> Result<CallTokens, EngineError> {
+        self.send(Method::GET, self.room_url(room_id)).await
+    }
+
+    pub(crate) async fn create_room(&self, name: &str) -> Result<RoomInfo, EngineError> {
+        let url = self.inner.base.join("api/auth/room").expect("static path");
+        self.send_json(Method::POST, url, serde_json::json!({ "name": name }))
+            .await
+    }
+
+    pub(crate) async fn rename_room(&self, room_id: &str, name: &str) -> Result<(), EngineError> {
+        self.request(
+            Method::PUT,
+            self.room_url(room_id),
+            Some(serde_json::json!({ "name": name })),
+        )
+        .await
+        .map(drop)
+    }
+
+    pub(crate) async fn delete_room(&self, room_id: &str) -> Result<(), EngineError> {
+        self.request(Method::DELETE, self.room_url(room_id), None)
+            .await
+            .map(drop)
+    }
+
+    fn room_url(&self, room_id: &str) -> Url {
+        let mut url = self.inner.base.join("api/auth/room/").expect("static path");
+        url.path_segments_mut()
+            .expect("an http url")
+            .pop_if_empty()
+            .push(room_id);
+        url
+    }
+
     /// The LiveKit server calls connect to. Asked once per engine.
     pub(crate) async fn livekit_url(&self) -> Result<String, EngineError> {
         if let Some(url) = self.inner.livekit_url.lock().clone() {
@@ -205,21 +267,39 @@ impl Api {
     }
 
     async fn send<T: DeserializeOwned>(&self, method: Method, url: Url) -> Result<T, EngineError> {
+        let response = self.request(method, url, None).await?;
+        response.json().await.map_err(network)
+    }
+
+    async fn send_json<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        url: Url,
+        body: serde_json::Value,
+    ) -> Result<T, EngineError> {
+        let response = self.request(method, url, Some(body)).await?;
+        response.json().await.map_err(network)
+    }
+
+    /// A successful response, or the error for the status it came with.
+    async fn request(
+        &self,
+        method: Method,
+        url: Url,
+        body: Option<serde_json::Value>,
+    ) -> Result<reqwest::Response, EngineError> {
         let token = self.token().ok_or(EngineError::NotSignedIn)?;
-        let response = self
-            .inner
-            .http
-            .request(method, url)
-            .bearer_auth(token)
-            .send()
-            .await
-            .map_err(network)?;
+        let mut request = self.inner.http.request(method, url).bearer_auth(token);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let response = request.send().await.map_err(network)?;
         match response.status() {
             StatusCode::UNAUTHORIZED => Err(EngineError::SessionExpired),
             status if !status.is_success() => Err(EngineError::Server {
                 status: status.as_u16(),
             }),
-            _ => response.json().await.map_err(network),
+            _ => Ok(response),
         }
     }
 }
@@ -307,6 +387,26 @@ mod tests {
         assert_eq!(
             api.join_call_url("usr_1").as_str(),
             "https://hopp.example.com/api/auth/call/join/usr_1"
+        );
+    }
+
+    #[test]
+    fn builds_room_urls_and_reads_room_tokens() {
+        let api = Api::new("hopp.example.com").unwrap();
+        assert_eq!(
+            api.room_url("6c1f").as_str(),
+            "https://hopp.example.com/api/auth/room/6c1f"
+        );
+        let tokens: CallTokens = serde_json::from_str(
+            r#"{"audioToken":"a","videoToken":"v","cameraToken":"c","participant":"usr_1","room":{"id":"6c1f","name":"Watercooler","user_id":"usr_9"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            tokens.room,
+            Some(RoomInfo {
+                id: "6c1f".into(),
+                name: "Watercooler".into()
+            })
         );
     }
 
