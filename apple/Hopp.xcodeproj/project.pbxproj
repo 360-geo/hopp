@@ -18,6 +18,7 @@
 		384538FB5770323B6C967E81 /* TeammatesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18269F67D587C1DF0C1580A /* TeammatesView.swift */; };
 		4653860A33D7DD624A50DE75 /* EngineSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 326623C3CAF1E5F4C22374F8 /* EngineSupport.swift */; };
 		4823F27116F89D1529B9AB74 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB890290E1F23C60111EB0B4 /* Keychain.swift */; };
+		495C259958DE030085CE7DAC /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 99662217B131E35497FC9EC5 /* Assets.xcassets */; };
 		49E3A46325805686C319BF82 /* HoppMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 202D0141D9999895C23602A6 /* HoppMacApp.swift */; };
 		5465C9340346827CCA8A1443 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FC56F5D278647EA3156358C6 /* MetalKit.framework */; };
 		5E44AF0D33FDAE8A554C2614 /* VideoToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CAD7BDFB55BC42C6DDE1A80F /* VideoToolbox.framework */; };
@@ -81,6 +82,7 @@
 		847F35EDAE28AC0D1D601346 /* CoreProcess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreProcess.swift; sourceTree = "<group>"; };
 		89F945F8F703503AF39540F7 /* PanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelView.swift; sourceTree = "<group>"; };
 		8D80F29345A13BC552720289 /* ring1.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; name = ring1.mp3; path = "../tauri/src-tauri/resources/sounds/ring1.mp3"; sourceTree = "<group>"; };
+		99662217B131E35497FC9EC5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A18269F67D587C1DF0C1580A /* TeammatesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TeammatesView.swift; sourceTree = "<group>"; };
 		A45BE8E5C394F2553203D0F4 /* Panels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels.swift; sourceTree = "<group>"; };
 		B008A1A7A52D436F21CA6D59 /* HoppApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoppApp.swift; sourceTree = "<group>"; };
@@ -151,6 +153,7 @@
 			isa = PBXGroup;
 			children = (
 				4EAB75AF85A5132DC69B7588 /* AppModel.swift */,
+				99662217B131E35497FC9EC5 /* Assets.xcassets */,
 				F821595A61042BEBF7F8F9AD /* AudioSession.swift */,
 				DBB5ADDEB9B0BB83DF39AC98 /* CallKitBridge.swift */,
 				CCE8D636D34C2827CB0C87FA /* CallView.swift */,
@@ -366,6 +369,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				495C259958DE030085CE7DAC /* Assets.xcassets in Resources */,
 				E549509DAB76428D00979A20 /* ring1.mp3 in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

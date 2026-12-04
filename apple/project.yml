@@ -61,6 +61,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: nl.360geo.hopp.mobile
         TARGETED_DEVICE_FAMILY: "1"
+        # The Mac icon's artwork, cropped to the square (iOS rounds it itself).
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # 360GEO B.V.'s Apple Developer team.
         DEVELOPMENT_TEAM: AD9N3JU7P5
         # libwebrtc's Objective-C categories only load with -ObjC; it's C++ inside.
