@@ -66,15 +66,25 @@ struct CallView: View {
                             label: muted ? "Unmute" : "Mute",
                             tint: muted ? .white : .gray,
                             foreground: muted ? .black : .white) { model.setMuted(!muted) }
-                RoundButton(systemImage: "speaker.wave.2.fill",
-                            label: "Speaker",
-                            tint: model.speakerOn ? .white : .gray,
-                            foreground: model.speakerOn ? .black : .white) { model.setSpeaker(!model.speakerOn) }
+                speaker
                 RoundButton(systemImage: "phone.down.fill", label: "End", tint: .red) { model.hangUp() }
             }
-        default:
-            RoundButton(systemImage: "phone.down.fill", label: "Cancel", tint: .red) { model.hangUp() }
+        case .outgoing, .connecting:
+            // The speaker from the start, for the ringing too.
+            HStack(spacing: 60) {
+                speaker
+                RoundButton(systemImage: "phone.down.fill", label: "Cancel", tint: .red) { model.hangUp() }
+            }
+        case .idle:
+            EmptyView()
         }
+    }
+
+    private var speaker: some View {
+        RoundButton(systemImage: "speaker.wave.2.fill",
+                    label: "Speaker",
+                    tint: model.speakerOn ? .white : .gray,
+                    foreground: model.speakerOn ? .black : .white) { model.setSpeaker(!model.speakerOn) }
     }
 }
 

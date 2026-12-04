@@ -13,6 +13,7 @@
 		20EC07E8FD1547D8638B6D98 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E7602FF197CEEAD9E919972F /* Network.framework */; };
 		2FF006B46E6282BB028AA283 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB3AA78E8E85E6B3ED534C91 /* AppModel.swift */; };
 		31437967040E7A862AF13811 /* HoppApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2001657E4ADBCD6F855BD7D5 /* HoppApp.swift */; };
+		3FCACD83C5A0E6A3A5DF450F /* incoming-call.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 6E7B3D4F48DC193CA608BCF4 /* incoming-call.mp3 */; };
 		524D3B3D9FAA1AD053EB3B0C /* CallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81927572AC8F9715EA7AA7FC /* CallView.swift */; };
 		5465C9340346827CCA8A1443 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FC56F5D278647EA3156358C6 /* MetalKit.framework */; };
 		5E44AF0D33FDAE8A554C2614 /* VideoToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CAD7BDFB55BC42C6DDE1A80F /* VideoToolbox.framework */; };
@@ -28,6 +29,7 @@
 		D7921E1909C18B13C44459E6 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F449BC330B4319A4118177AB /* Security.framework */; };
 		DAC79A4082DF2E9FBC8DCD15 /* CoreVideo.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FB81DA8443453CE282C96CDC /* CoreVideo.framework */; };
 		DE1DFEB69ED4411C9E013427 /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA872A657A83513BF3239140 /* SignInView.swift */; };
+		E549509DAB76428D00979A20 /* ring1.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 8D80F29345A13BC552720289 /* ring1.mp3 */; };
 		FA466500CF982AAFFAB1B4F2 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 70D1B63C271693B81B005712 /* AVFoundation.framework */; };
 		FE5146B84B5D2804C793E70C /* OpenGLES.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 44684AF704ED27ABFA8BBCB3 /* OpenGLES.framework */; };
 /* End PBXBuildFile section */
@@ -41,10 +43,12 @@
 		2F7852C8BB2B111DC42B8D36 /* AudioSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSession.swift; sourceTree = "<group>"; };
 		44684AF704ED27ABFA8BBCB3 /* OpenGLES.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = OpenGLES.framework; path = System/Library/Frameworks/OpenGLES.framework; sourceTree = SDKROOT; };
 		6D670B4D3DDCF94C712F756A /* hopp_engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = hopp_engine.swift; sourceTree = "<group>"; };
+		6E7B3D4F48DC193CA608BCF4 /* incoming-call.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; name = "incoming-call.mp3"; path = "../tauri/src-tauri/resources/sounds/incoming-call.mp3"; sourceTree = "<group>"; };
 		70D1B63C271693B81B005712 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		81927572AC8F9715EA7AA7FC /* CallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallView.swift; sourceTree = "<group>"; };
 		824601AC44B21168F62741E6 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		825B5BD622C5F5FDC111AD2A /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		8D80F29345A13BC552720289 /* ring1.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; name = ring1.mp3; path = "../tauri/src-tauri/resources/sounds/ring1.mp3"; sourceTree = "<group>"; };
 		AA872A657A83513BF3239140 /* SignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInView.swift; sourceTree = "<group>"; };
 		BB3AA78E8E85E6B3ED534C91 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		CAD7BDFB55BC42C6DDE1A80F /* VideoToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = VideoToolbox.framework; path = System/Library/Frameworks/VideoToolbox.framework; sourceTree = SDKROOT; };
@@ -86,6 +90,15 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		4E9C89E60CF0BBC07A7048EF /* Sounds */ = {
+			isa = PBXGroup;
+			children = (
+				6E7B3D4F48DC193CA608BCF4 /* incoming-call.mp3 */,
+				8D80F29345A13BC552720289 /* ring1.mp3 */,
+			);
+			name = Sounds;
+			sourceTree = "<group>";
+		};
 		5764878976D358F18BD11717 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
@@ -136,6 +149,7 @@
 			children = (
 				68EC0A72E0524DEB92128A40 /* Hopp */,
 				8B94304AEEE09F9BAF70FCA9 /* HoppEngine */,
+				4E9C89E60CF0BBC07A7048EF /* Sounds */,
 				5764878976D358F18BD11717 /* Frameworks */,
 				64B214064ABAD151DDC90D8C /* Products */,
 			);
@@ -157,6 +171,7 @@
 			buildConfigurationList = 9515A1F5A12E1BF75122DC11 /* Build configuration list for PBXNativeTarget "Hopp" */;
 			buildPhases = (
 				78AFD0350C31168BEC8AB5FC /* Sources */,
+				4C6D18F8047B0D1499052284 /* Resources */,
 				88F7F4369F930119A28757B7 /* Frameworks */,
 			);
 			buildRules = (
@@ -202,6 +217,18 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		4C6D18F8047B0D1499052284 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3FCACD83C5A0E6A3A5DF450F /* incoming-call.mp3 in Resources */,
+				E549509DAB76428D00979A20 /* ring1.mp3 in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		78AFD0350C31168BEC8AB5FC /* Sources */ = {

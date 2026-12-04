@@ -190,10 +190,15 @@ final class AppModel {
             speakerOn = false
             participants = []
             callStartedAt = nil
+        case .outgoing:
+            audio.play(.ringback)
+        case .incoming:
+            audio.ring()
+        case .connecting:
+            audio.stopSound()
         case .active:
+            audio.stopSound()
             if callStartedAt == nil { callStartedAt = Date() }
-        case .outgoing, .incoming, .connecting:
-            break
         }
     }
 
