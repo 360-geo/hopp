@@ -20,7 +20,7 @@ import { useAPI } from "@/hooks/useQueryClients";
 import { AnimatedTooltip } from "@/components/ui/animated-tooltip";
 import { Turnstile, TurnstileHandle } from "@/components/Turnstile";
 import { isTurnstileEnabled } from "@/lib/turnstile";
-import { appHandoffPath, appTargetFrom, openApp } from "@/lib/open-app";
+import { appHandoffPath, appTargetFrom } from "@/lib/open-app";
 
 const people = [
   {
@@ -156,13 +156,14 @@ export function LoginForm({ className, isInvitation = false, ...props }: LoginFo
     if (token) {
       // If the user should redirect to the app, handle it here before setting auth
       if (cookies.redirect_to_app) {
-        const target = appTargetFrom(cookies.redirect_to_app);
         removeCookie("redirect_to_app");
-        removeCookie("redirect_after_login");
-        // A phone app is opened from the dashboard (see appHandoffPath).
-        if (target === "desktop") openApp(token, target);
+        // Signed in, /login sends on to redirect_after_login (see Providers in
+        // App.tsx), so the hand-off goes there: a navigate() here would be
+        // overruled by its plain redirect to /dashboard.
+        setCookie("redirect_after_login", appHandoffPath(appTargetFrom(cookies.redirect_to_app)), {
+          expires: new Date(Date.now() + 1000 * 60 * 2), // 2 minutes
+        });
         setAuthToken(token);
-        navigate(appHandoffPath(target));
       } else {
         setAuthToken(token);
         // Navigate to redirect URL if set, otherwise go to dashboard
@@ -227,13 +228,12 @@ export function LoginForm({ className, isInvitation = false, ...props }: LoginFo
       if (data.token) {
         // If the user should redirect to the app, handle it before setting auth
         if (cookies.redirect_to_app) {
-          const target = appTargetFrom(cookies.redirect_to_app);
           removeCookie("redirect_to_app");
-          removeCookie("redirect_after_login");
-          // A phone app is opened from the dashboard (see appHandoffPath).
-          if (target === "desktop") openApp(data.token, target);
+          // The dashboard opens the app (see the social login callback above).
+          setCookie("redirect_after_login", appHandoffPath(appTargetFrom(cookies.redirect_to_app)), {
+            expires: new Date(Date.now() + 1000 * 60 * 2), // 2 minutes
+          });
           setAuthToken(data.token);
-          navigate(appHandoffPath(target));
         } else {
           // Set auth token - Providers will handle redirect_after_login cookie
           setAuthToken(data.token);

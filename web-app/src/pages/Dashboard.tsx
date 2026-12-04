@@ -63,9 +63,9 @@ export function Dashboard() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [showAuthDialog, setShowAuthDialog] = useState(searchParams.get("show_app_token_banner") === "true");
-  // Set when a phone app's sign-in ends here (see appHandoffPath).
+  // A sign-in for the app ends here (see appHandoffPath).
   const appTarget = appTargetFrom(searchParams.get("client"));
-  const handedToApp = useRef(false);
+  const openedApp = useRef(false);
   const [showSubscriptionSuccess, setShowSubscriptionSuccess] = useState(
     searchParams.get("subscription_success") === "true",
   );
@@ -197,14 +197,13 @@ export function Dashboard() {
     select: (data) => data.token,
   });
 
-  // A phone app signs in through a sheet that closes once this page goes to
-  // the app's link: do that as soon as the token is there. The dialog stays
-  // as the way back if it didn't work.
+  // Opens the app that asked to sign in as soon as its token is there. The
+  // dialog stays, with its button, in case the app didn't open.
   useEffect(() => {
-    if (appTarget !== "mobile" || !showAuthDialog || !appAuthToken || handedToApp.current) return;
-    handedToApp.current = true;
-    openApp(appAuthToken, "mobile");
-  }, [appTarget, showAuthDialog, appAuthToken]);
+    if (!showAuthDialog || !appAuthToken || openedApp.current) return;
+    openedApp.current = true;
+    openApp(appAuthToken);
+  }, [showAuthDialog, appAuthToken]);
 
   const { mutateAsync: inviteTeammates, isPending: isInviting } = useMutation("post", "/api/auth/send-team-invites");
 

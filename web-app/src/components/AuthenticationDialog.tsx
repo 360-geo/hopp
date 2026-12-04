@@ -25,19 +25,11 @@ export function AuthenticationDialog({
       toast.error("Token not ready yet. Please wait or copy manually.");
       return;
     }
-    if (target === "mobile") {
-      openApp(appAuthToken, target);
-      return;
-    }
 
     try {
-      const popupRef = window.open(`hopp:///authenticate?token=${appAuthToken}`, "_blank");
-      if (!popupRef) {
-        toast.error("Could not open the app. Please try the manual copy option below.");
-      } else {
-        toast.success("Opening Hopp app...", { duration: 1000 });
-        onOpenChange(false);
-      }
+      openApp(appAuthToken);
+      toast.success("Opening Hopp app...", { duration: 1000 });
+      onOpenChange(false);
     } catch {
       toast.error("Could not open the app. Please try the manual copy option below.");
     }

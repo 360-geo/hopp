@@ -20,12 +20,12 @@ import { Room } from "./pages/Room";
 import { SlackJoin } from "./pages/SlackJoin";
 import { SlackIntegration } from "./pages/SlackIntegration";
 import { Integrations } from "./pages/Integrations";
-import { BACKEND_URLS, META } from "./constants";
+import { META } from "./constants";
 import { PostHogProvider } from "posthog-js/react";
 import { PostHogConfig } from "posthog-js";
 import { InvitationHandler } from "./pages/InvitationHandler";
 import { useCookies } from "react-cookie";
-import { appHandoffPath, appTargetFrom, openApp } from "@/lib/open-app";
+import { appHandoffPath, appTargetFrom } from "@/lib/open-app";
 
 const posthogOptions: Partial<PostHogConfig> = {
   api_host: "https://eu.i.posthog.com",
@@ -283,24 +283,8 @@ const router = createBrowserRouter([
                 }
 
                 const authToken = useHoppStore.getState().authToken;
-                if (authToken && target === "mobile") {
-                  // The dashboard opens the phone app (see appHandoffPath).
-                  return redirect(appHandoffPath(target));
-                }
                 if (authToken) {
-                  const response = await fetch(BACKEND_URLS.AUTHENTICATE_APP, {
-                    headers: {
-                      Authorization: `Bearer ${authToken}`,
-                    },
-                  });
-
-                  const data = await response.json();
-
-                  toast.success("Opening Hopp app...", { duration: 1_000 });
-
-                  // Open the app with the token
-                  openApp(data.token, target);
-
+                  // The dashboard opens the app with a fresh token.
                   return redirect(appHandoffPath(target));
                 } else {
                   return redirect(`/login?redirect_to_app=${target === "mobile" ? "mobile" : "true"}`);
