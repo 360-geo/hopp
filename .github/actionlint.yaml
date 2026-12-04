@@ -1,0 +1,5 @@
+# GitHub's Xcode 27 image (release.yml, apple_reusable.yml) is newer than
+# actionlint's list of runner labels.
+self-hosted-runner:
+  labels:
+    - xcode-27

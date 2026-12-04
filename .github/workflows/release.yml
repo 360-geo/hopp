@@ -104,7 +104,8 @@ jobs:
   mac:
     name: Mac app
     needs: prepare-notes
-    runs-on: macos-26
+    # The iPhone app's image (below), Xcode 27's.
+    runs-on: xcode-27
     timeout-minutes: 180
     permissions:
       contents: write
@@ -327,7 +328,9 @@ jobs:
   ios:
     name: iPhone app (TestFlight)
     if: inputs.testflight
-    runs-on: macos-26
+    # Xcode 27's image: from April 2027 App Store Connect takes only
+    # builds made with the iOS 27 SDK.
+    runs-on: xcode-27
     timeout-minutes: 120
     steps:
       - name: Checkout repository
