@@ -564,7 +564,7 @@ export const ParticipantRow = (props: {
                 callUser();
               }
             }}
-            disabled={inACall || hasIncomingCall || (!socketConnected && !isCalling)}
+            disabled={inACall || hasIncomingCall || (!isCalling && (!socketConnected || !props.user.is_active))}
             className={clsx(
               "px-3.5 w-auto h-7 flex flex-row items-center gap-1.5",
               !isCalling && "text-slate-600 dark:text-zinc-200",
