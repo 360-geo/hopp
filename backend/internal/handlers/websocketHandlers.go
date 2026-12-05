@@ -94,6 +94,14 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 		// Subscribe to Redis channel for user updates, and to the one that
 		// tells teammates which device of theirs is connected.
 		pubsub := server.Redis.Subscribe(ctx, user.GetRedisChannel(), deviceChannel)
+		if !iPhone {
+			// A desktop app says again whether it's idle, right after
+			// connecting. Whatever is left from before (the server went down
+			// without clearing it) would keep them away.
+			if err := server.Redis.Del(ctx, redisutil.GetUserIdleKey(user.ID)).Err(); err != nil {
+				c.Logger().Errorf("Error clearing idle status: %v", err)
+			}
+		}
 		defer func() {
 			pubsub.Close()
 			cancel()
