@@ -74,11 +74,13 @@ func validPushToken(token string) (string, bool) {
 }
 
 // incomingCallPush is what the iPhone app gets: enough to show the call on
-// the lock screen before it has connected to the server.
+// the lock screen before it has connected to the server. The Phone app
+// matches the caller's email to the user's contacts.
 type incomingCallPush struct {
-	Type       string `json:"type"`
-	CallerID   string `json:"caller_id"`
-	CallerName string `json:"caller_name"`
+	Type        string `json:"type"`
+	CallerID    string `json:"caller_id"`
+	CallerName  string `json:"caller_name"`
+	CallerEmail string `json:"caller_email"`
 }
 
 // calleePhones returns the callee's iPhones to wake for a call, if any. Not
@@ -105,9 +107,10 @@ func calleePhones(ctx echo.Context, s *common.ServerState, calleeID string) []mo
 // (replayPendingCalls). Tokens APNs no longer knows are dropped.
 func ringPhones(ctx echo.Context, s *common.ServerState, caller *models.User, tokens []models.PushToken) {
 	payload := incomingCallPush{
-		Type:       "incoming_call",
-		CallerID:   caller.ID,
-		CallerName: strings.TrimSpace(caller.FirstName + " " + caller.LastName),
+		Type:        "incoming_call",
+		CallerID:    caller.ID,
+		CallerName:  strings.TrimSpace(caller.FirstName + " " + caller.LastName),
+		CallerEmail: caller.Email,
 	}
 	logger := ctx.Logger()
 	for _, token := range tokens {

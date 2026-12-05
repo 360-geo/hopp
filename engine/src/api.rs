@@ -53,6 +53,9 @@ pub struct Teammate {
     pub id: String,
     pub first_name: String,
     pub last_name: String,
+    /// What the iPhone's Phone app knows them by: a call with this address
+    /// shows as theirs in the user's contacts.
+    pub email: String,
     pub avatar_url: String,
     pub presence: Presence,
     /// While `Away`: since when, in Unix seconds, if known.
@@ -72,6 +75,8 @@ struct TeammateWire {
     id: String,
     first_name: String,
     last_name: String,
+    #[serde(default)]
+    email: String,
     #[serde(default)]
     avatar_url: Option<String>,
     #[serde(default)]
@@ -106,6 +111,7 @@ impl From<TeammateWire> for Teammate {
             id: wire.id,
             first_name: wire.first_name,
             last_name: wire.last_name,
+            email: wire.email,
             avatar_url: wire.avatar_url.unwrap_or_default(),
             presence,
             away_since: wire
@@ -556,6 +562,9 @@ mod tests {
         })));
         assert_eq!(joost.presence, Presence::Mobile, "the iPhone app open");
         assert!(joost.is_active);
+        assert_eq!(joost.email, "", "no address from the server");
+        let joost = parse(base(serde_json::json!({ "email": "joost@example.com" })));
+        assert_eq!(joost.email, "joost@example.com");
         let joost = parse(base(serde_json::json!({
             "is_active": true, "desktop": "away", "away_since": 1_700_000_000, "phone": true,
         })));

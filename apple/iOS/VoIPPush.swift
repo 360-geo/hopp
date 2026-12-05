@@ -9,8 +9,9 @@ import PushKit
 final class VoIPPush: NSObject {
     /// The device's push token, in hex; nil once iOS took it back.
     var onToken: ((String?) -> Void)?
-    /// A teammate rings: show it, then call the completion.
-    var onIncomingCall: ((_ callerId: String, _ name: String, _ completion: @escaping () -> Void) -> Void)?
+    /// A teammate rings: show it, then call the completion. `email` is
+    /// empty from servers before 1.4.0-beta.8.
+    var onIncomingCall: ((_ callerId: String, _ name: String, _ email: String, _ completion: @escaping () -> Void) -> Void)?
 
     private let registry = PKPushRegistry(queue: .main)
 
@@ -48,9 +49,10 @@ extension VoIPPush: PKPushRegistryDelegate {
     ) {
         let callerId = payload.dictionaryPayload["caller_id"] as? String ?? ""
         let name = payload.dictionaryPayload["caller_name"] as? String ?? ""
+        let email = payload.dictionaryPayload["caller_email"] as? String ?? ""
         MainActor.assumeIsolated {
             guard let onIncomingCall else { return completion() }
-            onIncomingCall(callerId, name.isEmpty ? "Teammate" : name, completion)
+            onIncomingCall(callerId, name.isEmpty ? "Teammate" : name, email, completion)
         }
     }
 }

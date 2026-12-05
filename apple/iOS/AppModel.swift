@@ -77,6 +77,9 @@ final class AppModel {
     /// Callers' names from their pushes, for a missed call from before the
     /// teammates were fetched.
     private var pushedNames: [String: String] = [:]
+    /// Callers' email addresses from their pushes, by id: what the Phone
+    /// app knows them by before the teammates were fetched.
+    private var pushedEmails: [String: String] = [:]
 
     private var engine: HoppEngine?
     private var engineServer: String?
@@ -107,9 +110,9 @@ final class AppModel {
         voip.onToken = { [weak self] token in
             self?.engine?.setPushToken(token: token, sandbox: Self.pushSandbox)
         }
-        voip.onIncomingCall = { [weak self] callerId, name, completion in
+        voip.onIncomingCall = { [weak self] callerId, name, email, completion in
             guard let self else { return completion() }
-            incomingCallPushed(from: callerId, name: name, completion: completion)
+            incomingCallPushed(from: callerId, name: name, email: email, completion: completion)
         }
         if let token = Keychain.token, !server.isEmpty {
             signIn(token: token)
@@ -234,6 +237,21 @@ final class AppModel {
         teammate(id)?.name ?? pushedNames[id] ?? "A teammate"
     }
 
+    /// What the Phone app knows a teammate by: their email address, so it
+    /// shows the call as theirs in the user's contacts; else their id.
+    func callHandle(for userId: String) -> String {
+        let email = teammate(userId)?.email ?? pushedEmails[userId] ?? ""
+        return email.isEmpty ? userId : email
+    }
+
+    /// The teammate a CallKit handle names (an email address or an id): from
+    /// the Phone app's recents, a contact, or our own calls.
+    private func userId(forHandle handle: String) -> String? {
+        guard handle.contains("@") else { return handle }
+        return teammates.first { $0.email.caseInsensitiveCompare(handle) == .orderedSame }?.id
+            ?? pushedEmails.first { $0.value.caseInsensitiveCompare(handle) == .orderedSame }?.key
+    }
+
     /// The room a teammate is in, if it's one of the team's.
     func room(of teammate: Teammate) -> Room? {
         rooms.first { $0.participantIds.contains(teammate.id) }
@@ -259,7 +277,8 @@ final class AppModel {
                 return
             }
             nextStart = .room(name: room.name)
-            if await callKit.startCall(to: Self.roomHandle + room.id, name: room.name) { return }
+            let handle = Self.roomHandle + room.id
+            if await callKit.startCall(to: handle, handle: handle, name: room.name) { return }
             nextStart = .call
             audio.activate()
             engine?.joinRoom(roomId: room.id, roomName: room.name)
@@ -330,7 +349,9 @@ final class AppModel {
                 return
             }
             nextStart = .invite(invite)
-            if await callKit.startCall(to: invite.inviterID, name: callerName(invite.inviterID)) { return }
+            if await callKit.startCall(
+                to: invite.inviterID, handle: callHandle(for: invite.inviterID), name: callerName(invite.inviterID)
+            ) { return }
             nextStart = .call
             audio.activate()
             engine?.answerInvite(inviterId: invite.inviterID, inviteId: invite.inviteID, accept: true)
@@ -355,7 +376,9 @@ final class AppModel {
                 return
             }
             clearMissedCall(from: teammate.id)
-            if await callKit.startCall(to: teammate.id, name: teammate.name) { return }
+            if await callKit.startCall(to: teammate.id, handle: callHandle(for: teammate.id), name: teammate.name) {
+                return
+            }
             audio.activate()
             engine?.call(teammateId: teammate.id)
         }
@@ -384,7 +407,7 @@ final class AppModel {
             guard let room = rooms.first(where: { $0.id == id }) else { return false }
             joinRoom(room)
         } else {
-            guard let teammate = teammate(handle) else { return false }
+            guard let id = userId(forHandle: handle), let teammate = teammate(id) else { return false }
             call(teammate)
         }
         return true
@@ -402,7 +425,9 @@ final class AppModel {
                 return
             }
             nextStart = .askToJoin
-            if await callKit.startCall(to: teammate.id, name: teammate.name) { return }
+            if await callKit.startCall(to: teammate.id, handle: callHandle(for: teammate.id), name: teammate.name) {
+                return
+            }
             nextStart = .call
             audio.activate()
             engine?.askToJoin(teammateId: teammate.id)
@@ -425,7 +450,8 @@ final class AppModel {
             }
             let peerId = call.peerIds.first ?? ""
             nextStart = .takeOver
-            if await callKit.startCall(to: peerId, name: teammate(peerId)?.name ?? describe(call)) { return }
+            let name = teammate(peerId)?.name ?? describe(call)
+            if await callKit.startCall(to: peerId, handle: callHandle(for: peerId), name: name) { return }
             nextStart = .call
             audio.activate()
             takeOver()
@@ -459,8 +485,9 @@ final class AppModel {
 
     // MARK: CallKit asks
 
-    /// CallKit starts a call: `handle` is a teammate's id, or a room's.
-    func performCall(teammateId handle: String) {
+    /// CallKit starts a call: `handle` is a teammate's email address or id,
+    /// or a room's handle.
+    func performCall(handle: String) {
         audio.prepare()
         let start = nextStart
         nextStart = .call
@@ -471,11 +498,14 @@ final class AppModel {
                 let id = String(handle.dropFirst(Self.roomHandle.count))
                 let name = rooms.first { $0.id == id }?.name ?? "Room"
                 engine?.joinRoom(roomId: id, roomName: name)
+            } else if let id = userId(forHandle: handle) {
+                engine?.call(teammateId: id)
             } else {
-                engine?.call(teammateId: handle)
+                notice = "\(handle) isn't on your Hopp team."
+                callKit.ended(.failed)
             }
         case .takeOver: takeOver()
-        case .askToJoin: engine?.askToJoin(teammateId: handle)
+        case .askToJoin: engine?.askToJoin(teammateId: userId(forHandle: handle) ?? handle)
         case .room(let name):
             engine?.joinRoom(roomId: String(handle.dropFirst(Self.roomHandle.count)), roomName: name)
         case .invite(let invite):
@@ -595,10 +625,13 @@ final class AppModel {
     /// demands, and connects; the server then rings the engine with it
     /// (`callStateChanged`). If that doesn't happen soon after connecting,
     /// the call is over: they hung up, or another device took it.
-    private func incomingCallPushed(from callerId: String, name: String, completion: @escaping () -> Void) {
+    private func incomingCallPushed(
+        from callerId: String, name: String, email: String, completion: @escaping () -> Void
+    ) {
         pushedNames[callerId] = name
+        if !email.isEmpty { pushedEmails[callerId] = email }
         let name = teammate(callerId)?.name ?? name
-        callKit.reportPushed(from: callerId, name: name, completion: completion)
+        callKit.reportPushed(from: callerId, handle: callHandle(for: callerId), name: name, completion: completion)
         guard isSignedIn, let engine else {
             callKit.ended(.failed)
             return
@@ -750,7 +783,7 @@ final class AppModel {
                 }
             }
             let name = teammate(callerId)?.name ?? "Teammate"
-            callKit.reportIncoming(from: callerId, name: name)
+            callKit.reportIncoming(from: callerId, handle: callHandle(for: callerId), name: name)
         case .connecting, .joiningRoom:
             audio.stopSound()
             callKit.connecting()

@@ -23,7 +23,9 @@ final class CallKitBridge: NSObject {
         configuration.supportsVideo = false
         configuration.maximumCallGroups = 1
         configuration.maximumCallsPerCallGroup = 1
-        configuration.supportedHandleTypes = [.generic]
+        // A teammate by their email address, which the Phone app finds in
+        // the user's contacts; a room (or a teammate without one) by its id.
+        configuration.supportedHandleTypes = [.emailAddress, .generic]
         // In the Phone app's recents; tapping one calls back (HoppApp).
         configuration.includesCallsInRecents = true
         provider = CXProvider(configuration: configuration)
@@ -33,10 +35,11 @@ final class CallKitBridge: NSObject {
 
     // MARK: The app asks
 
-    /// Starts an outgoing call (or a take-over) with `peerId`; iOS then calls `performCall`.
-    func startCall(to peerId: String, name: String) async -> Bool {
+    /// Starts an outgoing call (or a take-over) with `peerId`, known to iOS
+    /// by `handle`; iOS then calls `performCall`.
+    func startCall(to peerId: String, handle: String, name: String) async -> Bool {
         let uuid = UUID()
-        let handle = CXHandle(type: .generic, value: peerId)
+        let handle = Self.handle(handle)
         current = (uuid, true, peerId)
         do {
             try await controller.request(CXTransaction(action: CXStartCallAction(call: uuid, handle: handle)))
@@ -52,17 +55,17 @@ final class CallKitBridge: NSObject {
     /// Shows a teammate's call on the system's call screen; it rings there.
     /// Known at once, so a call that ends before iOS answers still ends there.
     /// Once only: the push and the connection may both bring the same call.
-    func reportIncoming(from callerId: String, name: String) {
+    func reportIncoming(from callerId: String, handle: String, name: String) {
         if isRinging(from: callerId) { return }
-        report(from: callerId, name: name, completion: {})
+        report(from: callerId, handle: handle, name: name, completion: {})
     }
 
     /// The same for a VoIP push, which iOS wants a call reported for every
     /// time, before `completion`: one that's ringing already is reported
     /// again (iOS just says it knows it), and one that comes in another
     /// call is reported and ended at once.
-    func reportPushed(from callerId: String, name: String, completion: @escaping () -> Void) {
-        let handle = CXHandle(type: .generic, value: callerId)
+    func reportPushed(from callerId: String, handle value: String, name: String, completion: @escaping () -> Void) {
+        let handle = Self.handle(value)
         if let current, isRinging(from: callerId) {
             provider.reportNewIncomingCall(with: current.uuid, update: update(handle: handle, name: name)) { _ in
                 completion()
@@ -76,7 +79,7 @@ final class CallKitBridge: NSObject {
                 }
             }
         } else {
-            report(from: callerId, name: name, completion: completion)
+            report(from: callerId, handle: value, name: name, completion: completion)
         }
     }
 
@@ -86,10 +89,10 @@ final class CallKitBridge: NSObject {
         return !current.outgoing && current.peerId == callerId
     }
 
-    private func report(from callerId: String, name: String, completion: @escaping () -> Void) {
+    private func report(from callerId: String, handle: String, name: String, completion: @escaping () -> Void) {
         let uuid = UUID()
         current = (uuid, false, callerId)
-        let handle = CXHandle(type: .generic, value: callerId)
+        let handle = Self.handle(handle)
         provider.reportNewIncomingCall(with: uuid, update: update(handle: handle, name: name)) { error in
             Task { @MainActor in
                 if let error {
@@ -141,6 +144,11 @@ final class CallKitBridge: NSObject {
 
     // MARK: Helpers
 
+    /// An email address, or else an id.
+    private static func handle(_ value: String) -> CXHandle {
+        CXHandle(type: value.contains("@") ? .emailAddress : .generic, value: value)
+    }
+
     private func update(handle: CXHandle, name: String) -> CXCallUpdate {
         let update = CXCallUpdate()
         update.remoteHandle = handle
@@ -171,7 +179,7 @@ extension CallKitBridge: CXProviderDelegate {
 
     nonisolated func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
         MainActor.assumeIsolated {
-            model?.performCall(teammateId: action.handle.value)
+            model?.performCall(handle: action.handle.value)
             action.fulfill()
         }
     }

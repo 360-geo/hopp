@@ -13,8 +13,9 @@ struct HoppApp: App {
                 // A Hopp call in the Phone app's recents, tapped: call back.
                 .onContinueUserActivity("INStartCallIntent") { activity in
                     let intent = activity.interaction?.intent as? INStartCallIntent
-                    if let userId = intent?.contacts?.first?.personHandle?.value {
-                        model.callBack(userId)
+                    // A teammate's email address (or id, from older calls), or a room's.
+                    if let handle = intent?.contacts?.first?.personHandle?.value {
+                        model.callBack(handle)
                     }
                 }
         }
