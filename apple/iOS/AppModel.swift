@@ -28,23 +28,43 @@ final class AppModel {
     private(set) var speakerOn = false
     /// Our call on another device, which this one can take over.
     private(set) var callElsewhere: CallElsewhere?
+    /// The team's rooms, with who's in them.
+    private(set) var rooms: [Room] = []
+    /// Teammates inviting us into their call, waiting for our answer.
+    private(set) var invites: [Invite] = []
+    /// Teammates we invited into our call, while it rings for them.
+    private(set) var inviting: Set<String> = []
     /// What the next CallKit start is for.
     private var nextStart: Start = .call
-    private enum Start { case call, takeOver, askToJoin }
+    private enum Start {
+        case call, takeOver, askToJoin
+        case room(name: String)
+        case invite(Invite)
+    }
+    /// A room's CallKit handle (a teammate's is their id): the Phone app's
+    /// recents call it back.
+    private static let roomHandle = "room:"
     /// The call state is (or just was) asking to join a call.
     private var asking = false
     /// People asking to join our call.
     private(set) var joinRequests: [JoinRequest] = []
     /// A message to show once, such as why a call didn't go through.
     var notice: String?
-    /// A call back from the Phone app's recents, placed once connected.
+    /// A call back from the Phone app's recents (a teammate's id or a room's
+    /// handle), placed once connected.
     private var pendingCallBack: String?
-    /// Calls that rang here and nowhere were answered, newest last. Kept
-    /// across restarts; the app's badge counts them.
-    private(set) var missedCalls: [MissedCall] = MissedCall.saved() {
+    /// Calls we didn't take on any of our devices, one per caller, the last
+    /// first; kept on the server until we call them back or clear them. The
+    /// app's badge counts them.
+    private(set) var missedCalls: [MissedCall] = [] {
         didSet {
-            MissedCall.save(missedCalls)
-            UNUserNotificationCenter.current().setBadgeCount(missedCalls.count)
+            UNUserNotificationCenter.current().setBadgeCount(missedCalls.reduce(0) { $0 + Int($1.count) })
+            // Cleared, here or on another device: so are their notifications.
+            let gone = Set(oldValue.map(\.callerId)).subtracting(missedCalls.map(\.callerId))
+            if !gone.isEmpty {
+                UNUserNotificationCenter.current().removeDeliveredNotifications(
+                    withIdentifiers: gone.map(MissedCall.notificationID))
+            }
         }
     }
     /// Muted while the call rings or connects: it starts that way.
@@ -82,6 +102,7 @@ final class AppModel {
         // The one typed in Settings, else the one this build was made for.
         let typed = UserDefaults.standard.string(forKey: "server").flatMap { $0.isEmpty ? nil : $0 }
         server = typed ?? Bundle.main.object(forInfoDictionaryKey: "HoppServer") as? String ?? ""
+        MissedCall.forgetLocalList()
         callKit.model = self
         voip.onToken = { [weak self] token in
             self?.engine?.setPushToken(token: token, sandbox: Self.pushSandbox)
@@ -146,6 +167,9 @@ final class AppModel {
         isSignedIn = false
         profile = nil
         teammates = []
+        rooms = []
+        invites = []
+        missedCalls = []
     }
 
     func cameToForeground() {
@@ -164,10 +188,6 @@ final class AppModel {
         do {
             if profile == nil { profile = try await engine.profile() }
             teammates = try await engine.teammates().sortedForList()
-            if let id = pendingCallBack, connected, let teammate = teammate(id) {
-                pendingCallBack = nil
-                call(teammate)
-            }
             if case .idle = callState {
                 callElsewhere = try await engine.callElsewhere()
             } else {
@@ -175,6 +195,26 @@ final class AppModel {
             }
         } catch {
             print("refresh failed: \(error)")
+        }
+        do {
+            rooms = try await engine.rooms().sorted {
+                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }
+        } catch {
+            print("listing rooms failed: \(error)")
+        }
+        if let handle = pendingCallBack, connected, placeCallBack(handle) {
+            pendingCallBack = nil
+        }
+        await refreshMissedCalls()
+    }
+
+    func refreshMissedCalls() async {
+        guard let engine else { return }
+        do {
+            missedCalls = try await engine.missedCalls()
+        } catch {
+            print("listing missed calls failed: \(error)")
         }
     }
 
@@ -192,6 +232,109 @@ final class AppModel {
     /// A caller's name, also before the teammates are fetched.
     func callerName(_ id: String) -> String {
         teammate(id)?.name ?? pushedNames[id] ?? "A teammate"
+    }
+
+    /// The room a teammate is in, if it's one of the team's.
+    func room(of teammate: Teammate) -> Room? {
+        rooms.first { $0.participantIds.contains(teammate.id) }
+            ?? teammate.callRoom.flatMap { name in rooms.first { $0.name == name } }
+    }
+
+    /// In our call: the one we're talking to, or in the room with us.
+    func isInOurCall(_ teammate: Teammate) -> Bool {
+        if case .active(let peerId, _) = callState, peerId == teammate.id { return true }
+        return profile.map { teammate.callPeerIds.contains($0.id) } ?? false
+    }
+
+    // MARK: Rooms
+
+    func joinRoom(_ room: Room) {
+        guard connected else {
+            notice = CallFailure.notConnected.message
+            return
+        }
+        Task {
+            guard await AudioSession.microphoneAllowed() else {
+                notice = Self.microphoneNeeded
+                return
+            }
+            nextStart = .room(name: room.name)
+            if await callKit.startCall(to: Self.roomHandle + room.id, name: room.name) { return }
+            nextStart = .call
+            audio.activate()
+            engine?.joinRoom(roomId: room.id, roomName: room.name)
+        }
+    }
+
+    func createRoom(named name: String) async {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let engine, !name.isEmpty else { return }
+        do {
+            _ = try await engine.createRoom(name: name)
+            await refresh()
+        } catch {
+            notice = "Couldn't create the room: \(error)"
+        }
+    }
+
+    func renameRoom(_ room: Room, to name: String) async {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let engine, !name.isEmpty, name != room.name else { return }
+        do {
+            try await engine.renameRoom(roomId: room.id, name: name)
+            await refresh()
+        } catch {
+            notice = "Couldn't rename the room: \(error)"
+        }
+    }
+
+    func deleteRoom(_ room: Room) async {
+        guard let engine else { return }
+        do {
+            try await engine.deleteRoom(roomId: room.id)
+            await refresh()
+        } catch {
+            notice = "Couldn't delete the room: \(error)"
+        }
+    }
+
+    // MARK: Invites
+
+    /// Rings a teammate at their computer to join our call.
+    func invite(_ teammate: Teammate) {
+        guard connected else {
+            notice = CallFailure.notConnected.message
+            return
+        }
+        inviting.insert(teammate.id)
+        engine?.invite(teammateId: teammate.id)
+    }
+
+    func cancelInvite(_ teammate: Teammate) {
+        inviting.remove(teammate.id)
+        engine?.cancelInvite(teammateId: teammate.id)
+    }
+
+    /// Joins the call we're invited to, or declines.
+    func answer(_ invite: Invite, join: Bool) {
+        invites.removeAll { $0 == invite }
+        guard join, connected else {
+            engine?.answerInvite(inviterId: invite.inviterID, inviteId: invite.inviteID, accept: false)
+            if join { notice = CallFailure.notConnected.message }
+            return
+        }
+        Task {
+            guard await AudioSession.microphoneAllowed() else {
+                notice = Self.microphoneNeeded
+                engine?.answerInvite(inviterId: invite.inviterID, inviteId: invite.inviteID, accept: false)
+                return
+            }
+            nextStart = .invite(invite)
+            if await callKit.startCall(to: invite.inviterID, name: callerName(invite.inviterID)) { return }
+            nextStart = .call
+            audio.activate()
+            engine?.answerInvite(inviterId: invite.inviterID, inviteId: invite.inviteID, accept: true)
+        }
     }
 
     // MARK: Calls
@@ -218,21 +361,33 @@ final class AppModel {
         }
     }
 
-    /// Calls a teammate back from the Phone app's recents: at once if we're
-    /// connected, else as soon as we are (the app may just be starting).
-    func callBack(_ userId: String) {
-        if connected, let teammate = teammate(userId) {
-            call(teammate)
-            return
-        }
-        pendingCallBack = userId
+    /// Calls a teammate (or a room) back from the Phone app's recents: at
+    /// once if we're connected, else as soon as we are (the app may just be
+    /// starting).
+    func callBack(_ handle: String) {
+        if connected, placeCallBack(handle) { return }
+        pendingCallBack = handle
         engine?.reconnectIfNeeded()
         Task {
             try? await Task.sleep(for: .seconds(15))
-            guard pendingCallBack == userId else { return }
+            guard pendingCallBack == handle else { return }
             pendingCallBack = nil
             notice = CallFailure.notConnected.message
         }
+    }
+
+    /// Calls the teammate, or joins the room, a CallKit handle names, once
+    /// they're known.
+    private func placeCallBack(_ handle: String) -> Bool {
+        if handle.hasPrefix(Self.roomHandle) {
+            let id = String(handle.dropFirst(Self.roomHandle.count))
+            guard let room = rooms.first(where: { $0.id == id }) else { return false }
+            joinRoom(room)
+        } else {
+            guard let teammate = teammate(handle) else { return false }
+            call(teammate)
+        }
+        return true
     }
 
     /// Asks to join the call a teammate is in; whoever's in it lets us in.
@@ -304,14 +459,27 @@ final class AppModel {
 
     // MARK: CallKit asks
 
-    func performCall(teammateId: String) {
+    /// CallKit starts a call: `handle` is a teammate's id, or a room's.
+    func performCall(teammateId handle: String) {
         audio.prepare()
         let start = nextStart
         nextStart = .call
         switch start {
-        case .call: engine?.call(teammateId: teammateId)
+        case .call:
+            // From the Phone app's recents, or Siri: a room's handle joins it.
+            if handle.hasPrefix(Self.roomHandle) {
+                let id = String(handle.dropFirst(Self.roomHandle.count))
+                let name = rooms.first { $0.id == id }?.name ?? "Room"
+                engine?.joinRoom(roomId: id, roomName: name)
+            } else {
+                engine?.call(teammateId: handle)
+            }
         case .takeOver: takeOver()
-        case .askToJoin: engine?.askToJoin(teammateId: teammateId)
+        case .askToJoin: engine?.askToJoin(teammateId: handle)
+        case .room(let name):
+            engine?.joinRoom(roomId: String(handle.dropFirst(Self.roomHandle.count)), roomName: name)
+        case .invite(let invite):
+            engine?.answerInvite(inviterId: invite.inviterID, inviteId: invite.inviteID, accept: true)
         }
     }
 
@@ -371,30 +539,42 @@ final class AppModel {
 
     // MARK: Missed calls
 
+    /// Clears the calls we missed from them, on all our devices.
     func clearMissedCall(from callerId: String) {
-        guard missedCalls.contains(where: { $0.callerID == callerId }) else { return }
-        missedCalls.removeAll { $0.callerID == callerId }
-        UNUserNotificationCenter.current().removeDeliveredNotifications(
-            withIdentifiers: [MissedCall.notificationID(callerId)])
+        guard missedCalls.contains(where: { $0.callerId == callerId }) else { return }
+        missedCalls.removeAll { $0.callerId == callerId }
+        clearOnServer(callerId)
     }
 
+    /// Clears all missed calls, on all our devices.
     func clearMissedCalls() {
-        UNUserNotificationCenter.current().removeDeliveredNotifications(
-            withIdentifiers: missedCalls.map { MissedCall.notificationID($0.callerID) })
         missedCalls = []
+        clearOnServer(nil)
     }
 
-    /// A call rang here and nowhere was it answered: listed, and told in a
-    /// notification when the app isn't on screen.
+    private func clearOnServer(_ callerId: String?) {
+        guard let engine else { return }
+        Task {
+            do {
+                try await engine.clearMissedCalls(callerId: callerId)
+            } catch {
+                print("clearing missed calls failed: \(error)")
+                await refreshMissedCalls()
+            }
+        }
+    }
+
+    /// A call rang here and nobody answered it: listed at once (the server's
+    /// list follows), and told in a notification when the app isn't on
+    /// screen.
     private func callMissed(from callerId: String) {
-        missedCalls.removeAll { $0.callerID == callerId }
-        missedCalls.append(MissedCall(callerID: callerId, at: Date()))
+        missedCalls = MissedCall.adding(callerId, to: missedCalls)
         guard UIApplication.shared.applicationState != .active else { return }
         let content = UNMutableNotificationContent()
         content.title = "Missed call"
         content.body = "\(callerName(callerId)) tried to call you."
         content.sound = .default
-        content.badge = NSNumber(value: missedCalls.count)
+        content.badge = NSNumber(value: missedCalls.reduce(0) { $0 + Int($1.count) })
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: MissedCall.notificationID(callerId), content: content, trigger: nil))
     }
@@ -474,6 +654,8 @@ final class AppModel {
             Task { await refresh() }
         case .teammatesChanged:
             Task { await refresh() }
+        case .missedCallsChanged:
+            Task { await refreshMissedCalls() }
         case .participantsChanged(let names):
             participants = names
         case .sessionExpired:
@@ -495,8 +677,17 @@ final class AppModel {
             }
         case .joinRequestEnded(let requestId):
             joinRequests.removeAll { $0.requestID == requestId }
-        case .inviteReceived, .inviteEnded, .outgoingInviteEnded:
-            break // invites are the Mac app's for now
+        case .inviteReceived(let inviterId, let inviteId):
+            let invite = Invite(inviterID: inviterId, inviteID: inviteId)
+            guard !invites.contains(invite) else { return }
+            invites.append(invite)
+        case .inviteEnded(let inviteId):
+            invites.removeAll { $0.inviteID == inviteId }
+        case .outgoingInviteEnded(let inviteeId, let outcome):
+            inviting.remove(inviteeId)
+            if let message = outcome.message(name: teammate(inviteeId)?.firstName ?? "Your teammate") {
+                notice = message
+            }
         case .callMissed(let callerId):
             callMissed(from: callerId)
             if incomingEnding {
@@ -536,8 +727,10 @@ final class AppModel {
             participants = []
             callStartedAt = nil
             joinRequests = []
+            inviting = []
         case .outgoing:
             callElsewhere = nil
+            invites = []
             audio.play(.ringback)
         case .asking:
             callElsewhere = nil

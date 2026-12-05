@@ -453,7 +453,7 @@ private struct MissedCallsCard: View {
             .foregroundStyle(.red)
             .padding(.horizontal, 6)
             .padding(.bottom, 4)
-            ForEach(model.missedCalls.reversed()) { missed in
+            ForEach(model.missedCalls) { missed in
                 MissedCallRow(missed: missed)
             }
         }
@@ -468,15 +468,15 @@ private struct MissedCallRow: View {
     @State private var hovering = false
 
     var body: some View {
-        let teammate = model.teammate(missed.callerID)
+        let teammate = model.teammate(missed.callerId)
         let name = teammate?.name ?? "A teammate"
         HStack(spacing: 10) {
             Avatar(name: name, url: teammate?.avatarUrl, size: 30)
             VStack(alignment: .leading, spacing: 1) {
-                Text(name)
+                Text(missed.title(name))
                     .font(.system(size: 13))
                     .lineLimit(1)
-                Text(missed.at, format: Self.timeFormat(missed.at))
+                Text(missed.date, format: Self.timeFormat(missed.date))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
@@ -488,7 +488,7 @@ private struct MissedCallRow: View {
                 .disabled(!model.connected || !teammate.isCallable || teammate.isInCall)
             }
             RowButton(systemImage: "xmark", tint: .secondary, help: "Remove") {
-                model.clearMissedCall(from: missed.callerID)
+                model.clearMissedCall(from: missed.callerId)
             }
         }
         .padding(.horizontal, 6)

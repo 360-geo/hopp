@@ -23,11 +23,13 @@ final class MacModel {
     private(set) var callState: CallState = .idle {
         didSet { updateTrayDot() }
     }
-    /// Calls we didn't take, one per caller; kept until we call them back or
-    /// clear them.
-    private(set) var missedCalls: [MissedCall] = MissedCall.saved() {
+    /// Calls we didn't take on any of our devices, one per caller, the last
+    /// first; kept on the server until we call them back or clear them.
+    private(set) var missedCalls: [MissedCall] = [] {
         didSet {
-            MissedCall.save(missedCalls)
+            // Cleared, here or on another device: so are their notifications.
+            let gone = Set(oldValue.map(\.callerId)).subtracting(missedCalls.map(\.callerId))
+            if !gone.isEmpty { notifier.remove(ids: gone.map(MissedCall.notificationID)) }
             updateTrayDot()
         }
     }
@@ -132,6 +134,7 @@ final class MacModel {
     }
 
     init() {
+        MissedCall.forgetLocalList()
         core.onEvent = { [weak self] message in self?.handle(message) }
         core.onExit = { [weak self] status in self?.coreExited(status) }
         watchCoreSettings()
@@ -214,6 +217,7 @@ final class MacModel {
         profile = nil
         teammates = []
         rooms = []
+        missedCalls = []
         callElsewhere = nil
     }
 
@@ -245,6 +249,16 @@ final class MacModel {
             }
         } catch {
             log.error("listing rooms failed: \(error, privacy: .public)")
+        }
+        await refreshMissedCalls()
+    }
+
+    func refreshMissedCalls() async {
+        guard let engine else { return }
+        do {
+            missedCalls = try await engine.missedCalls()
+        } catch {
+            log.error("listing missed calls failed: \(error, privacy: .public)")
         }
     }
 
@@ -339,15 +353,29 @@ final class MacModel {
 
     // MARK: Missed calls
 
+    /// Clears the calls we missed from them, on all our devices.
     func clearMissedCall(from callerID: String) {
-        guard missedCalls.contains(where: { $0.callerID == callerID }) else { return }
-        missedCalls.removeAll { $0.callerID == callerID }
-        notifier.remove(ids: [MissedCall.notificationID(callerID)])
+        guard missedCalls.contains(where: { $0.callerId == callerID }) else { return }
+        missedCalls.removeAll { $0.callerId == callerID }
+        clearOnServer(callerID)
     }
 
+    /// Clears all missed calls, on all our devices.
     func clearMissedCalls() {
-        notifier.remove(ids: missedCalls.map { MissedCall.notificationID($0.callerID) })
         missedCalls = []
+        clearOnServer(nil)
+    }
+
+    private func clearOnServer(_ callerID: String?) {
+        guard let engine else { return }
+        Task {
+            do {
+                try await engine.clearMissedCalls(callerId: callerID)
+            } catch {
+                log.error("clearing missed calls failed: \(error, privacy: .public)")
+                await refreshMissedCalls()
+            }
+        }
     }
 
     #if DEBUG
@@ -356,15 +384,19 @@ final class MacModel {
     func showSampleMissedCalls(_ show: Bool) {
         missedCalls = show
             ? teammates.prefix(2).enumerated().map { index, teammate in
-                MissedCall(callerID: teammate.id, at: Date().addingTimeInterval(-600 * Double(index + 1)))
+                MissedCall(
+                    callerId: teammate.id,
+                    at: Int64(Date().addingTimeInterval(-600 * Double(index + 1)).timeIntervalSince1970),
+                    count: UInt32(index + 1)
+                )
             }
             : []
     }
     #endif
 
+    /// A call rang out on this Mac: show it now; the server's list follows.
     private func callMissed(from callerID: String) {
-        missedCalls.removeAll { $0.callerID == callerID }
-        missedCalls.append(MissedCall(callerID: callerID, at: Date()))
+        missedCalls = MissedCall.adding(callerID, to: missedCalls)
         notifier.post(
             id: MissedCall.notificationID(callerID),
             title: "Missed call",
@@ -591,6 +623,8 @@ final class MacModel {
             Task { await refresh() }
         case .teammatesChanged:
             Task { await refresh() }
+        case .missedCallsChanged:
+            Task { await refreshMissedCalls() }
         case .participantsChanged:
             break // hopp_core reports the call's participants
         case .sessionExpired:

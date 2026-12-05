@@ -3,6 +3,7 @@ import SwiftUI
 /// The call screen: ringing either way, connecting, and talking.
 struct CallView: View {
     @Environment(AppModel.self) private var model
+    @State private var inviting = false
 
     var body: some View {
         VStack(spacing: 24) {
@@ -22,7 +23,29 @@ struct CallView: View {
             controls
         }
         .padding(32)
+        .overlay(alignment: .topTrailing) {
+            if inCall {
+                Button {
+                    inviting = true
+                } label: {
+                    Label("Invite", systemImage: "person.badge.plus")
+                }
+                .buttonStyle(.bordered)
+                .padding()
+            }
+        }
+        .sheet(isPresented: $inviting) {
+            InviteSheet()
+        }
         .noticeAlert()
+    }
+
+    /// Talking, past connecting: others may be invited in.
+    private var inCall: Bool {
+        switch model.callState {
+        case .active, .inRoom: return true
+        default: return false
+        }
     }
 
     private var peerId: String? {
@@ -146,5 +169,67 @@ private struct RoundButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+    }
+}
+
+/// In a call: ring teammates at their computer to join it.
+private struct InviteSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(model.teammates.filter { !model.isInOurCall($0) }, id: \.id) { teammate in
+                    InviteeRow(teammate: teammate)
+                }
+            }
+            .navigationTitle("Invite into the call")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .noticeAlert()
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct InviteeRow: View {
+    @Environment(AppModel.self) private var model
+    let teammate: Teammate
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Avatar(name: teammate.name)
+                .overlay(alignment: .bottomTrailing) {
+                    PresenceBadge(teammate: teammate, connected: model.connected)
+                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(teammate.name)
+                Text(teammate.status(connected: model.connected, me: model.profile?.id, others: model.teammates))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            if model.inviting.contains(teammate.id) {
+                Text("Ringing…").font(.caption).foregroundStyle(.secondary)
+                Button {
+                    model.cancelInvite(teammate)
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Take back the invite")
+            } else {
+                // Invites ring the computer, not the iPhone.
+                Button("Invite") { model.invite(teammate) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!model.connected || !teammate.isActive || teammate.isInCall)
+            }
+        }
     }
 }

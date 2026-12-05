@@ -2,6 +2,8 @@ import SwiftUI
 
 struct TeammatesView: View {
     @Environment(AppModel.self) private var model
+    @State private var creatingRoom = false
+    @State private var newRoomName = ""
 
     var body: some View {
         NavigationStack {
@@ -44,14 +46,19 @@ struct TeammatesView: View {
                         }
                     }
                 }
+                ForEach(model.invites) { invite in
+                    Section {
+                        InviteRow(invite: invite)
+                    }
+                }
                 if !model.missedCalls.isEmpty {
                     Section {
-                        ForEach(model.missedCalls.reversed()) { missed in
+                        ForEach(model.missedCalls) { missed in
                             MissedCallRow(missed: missed)
                         }
                         .onDelete { offsets in
-                            let newestFirst = Array(model.missedCalls.reversed())
-                            for index in offsets { model.clearMissedCall(from: newestFirst[index].callerID) }
+                            let calls = model.missedCalls
+                            for index in offsets { model.clearMissedCall(from: calls[index].callerId) }
                         }
                     } header: {
                         HStack {
@@ -62,6 +69,29 @@ struct TeammatesView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .textCase(nil)
                         }
+                    }
+                }
+                Section {
+                    ForEach(model.rooms, id: \.id) { room in
+                        RoomRow(room: room)
+                    }
+                    if model.rooms.isEmpty {
+                        Text("Rooms are calls your team can drop into.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    HStack {
+                        Text("Rooms")
+                        Spacer()
+                        Button {
+                            newRoomName = ""
+                            creatingRoom = true
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .disabled(!model.connected)
+                        .accessibilityLabel("New room")
                     }
                 }
                 Section {
@@ -77,6 +107,14 @@ struct TeammatesView: View {
                 }
             }
             .refreshable { await model.refresh() }
+            .alert("New room", isPresented: $creatingRoom) {
+                TextField("Name", text: $newRoomName)
+                Button("Create") {
+                    let name = newRoomName
+                    Task { await model.createRoom(named: name) }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
             .navigationTitle("Hopp")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -146,7 +184,18 @@ private struct TeammateRow: View {
                 Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            if teammate.isInCall {
+            if let room = model.room(of: teammate) {
+                // In one of the team's rooms: anyone may walk in.
+                Button {
+                    model.joinRoom(room)
+                } label: {
+                    Image(systemName: "arrow.right")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.blue)
+                .disabled(!canStart)
+                .accessibilityLabel("Join \(room.name)")
+            } else if teammate.isInCall {
                 // Their call: ask the people in it to let us in.
                 Button {
                     model.askToJoin(teammate)
@@ -184,18 +233,19 @@ private struct TeammateRow: View {
     }
 }
 
-/// A call that rang here and nowhere was answered: call back, or swipe it away.
+/// Calls nobody answered, on any of our devices: call back, or swipe them
+/// away (on all devices).
 private struct MissedCallRow: View {
     @Environment(AppModel.self) private var model
     let missed: MissedCall
 
     var body: some View {
-        let teammate = model.teammate(missed.callerID)
+        let teammate = model.teammate(missed.callerId)
         HStack(spacing: 12) {
-            Avatar(name: model.callerName(missed.callerID))
+            Avatar(name: model.callerName(missed.callerId))
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.callerName(missed.callerID))
-                Text(missed.at, format: Self.timeFormat(missed.at))
+                Text(missed.title(model.callerName(missed.callerId)))
+                Text(missed.date, format: Self.timeFormat(missed.date))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -224,5 +274,104 @@ private struct MissedCallRow: View {
         Calendar.current.isDateInToday(date)
             ? .dateTime.hour().minute()
             : .dateTime.weekday(.abbreviated).hour().minute()
+    }
+}
+
+/// One of the team's rooms: who's in it; tap to join. Swipe to rename or
+/// delete it.
+private struct RoomRow: View {
+    @Environment(AppModel.self) private var model
+    let room: Room
+    @State private var renaming = false
+    @State private var newName = ""
+    @State private var deleting = false
+
+    var body: some View {
+        Button {
+            model.joinRoom(room)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: room.participantIds.isEmpty ? "door.left.hand.closed" : "person.2.wave.2.fill")
+                    .font(.title3)
+                    .foregroundStyle(room.participantIds.isEmpty ? Color.secondary : Color.green)
+                    .frame(width: 40, height: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(room.name).foregroundStyle(.primary)
+                    Text(who).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                if !room.participantIds.isEmpty {
+                    HStack(spacing: -8) {
+                        ForEach(room.participantIds.prefix(3), id: \.self) { id in
+                            Avatar(name: model.callerName(id), size: 26)
+                                .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
+                        }
+                    }
+                }
+            }
+        }
+        .disabled(!canJoin)
+        .swipeActions(edge: .trailing) {
+            Button("Delete", role: .destructive) { deleting = true }
+            Button("Rename") {
+                newName = room.name
+                renaming = true
+            }
+            .tint(.orange)
+        }
+        .alert("Rename room", isPresented: $renaming) {
+            TextField("Name", text: $newName)
+            Button("Rename") {
+                let name = newName
+                Task { await model.renameRoom(room, to: name) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog("Delete \(room.name)?", isPresented: $deleting, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                Task { await model.deleteRoom(room) }
+            }
+        } message: {
+            Text("It's deleted for the whole team.")
+        }
+        .accessibilityLabel("Join \(room.name)")
+    }
+
+    /// "Jan, Kees" or "Nobody in it".
+    private var who: String {
+        let names = room.participantIds.map { model.teammate($0)?.firstName ?? model.callerName($0) }
+        return names.isEmpty ? "Nobody in it" : names.formatted(.list(type: .and))
+    }
+
+    private var canJoin: Bool {
+        guard model.connected else { return false }
+        if case .idle = model.callState { return true }
+        return false
+    }
+}
+
+/// A teammate invites us into their call: join, or not. It lapses after a
+/// minute.
+private struct InviteRow: View {
+    @Environment(AppModel.self) private var model
+    let invite: Invite
+
+    var body: some View {
+        let name = model.callerName(invite.inviterID)
+        let place = model.teammate(invite.inviterID).flatMap { model.room(of: $0) }
+            .map { "invites you to \($0.name)" } ?? "invites you to their call"
+        HStack(spacing: 12) {
+            Avatar(name: name)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.subheadline.weight(.semibold))
+                Text(place).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Not now") { model.answer(invite, join: false) }
+                .buttonStyle(.bordered)
+            Button("Join") { model.answer(invite, join: true) }
+                .buttonStyle(.borderedProminent)
+                .tint(.green)
+        }
     }
 }
