@@ -7,22 +7,38 @@ struct CallView: View {
 
     var body: some View {
         VStack(spacing: 24) {
-            Spacer()
-            Avatar(name: peerName, size: 120)
-            Text(peerName).font(.largeTitle.weight(.semibold))
-            status.font(.title3).foregroundStyle(.secondary)
-            if !model.participants.isEmpty, model.participants != [peerName] {
-                Text(model.participants.joined(separator: ", "))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+            if hasVideo {
+                // Compact: the videos get the room.
+                VStack(spacing: 4) {
+                    Text(peerName).font(.title2.weight(.semibold))
+                    status.font(.subheadline).foregroundStyle(.secondary)
+                }
+                .padding(.top, 8)
+                ScrollView {
+                    VideoGrid()
+                }
+            } else {
+                Spacer()
+                Avatar(name: peerName, size: 120)
+                Text(peerName).font(.largeTitle.weight(.semibold))
+                status.font(.title3).foregroundStyle(.secondary)
+                if !model.participants.isEmpty, model.participants != [peerName] {
+                    Text(model.participants.joined(separator: ", "))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
             }
-            Spacer()
             ForEach(model.joinRequests) { request in
                 JoinRequestRow(request: request)
             }
             controls
         }
-        .padding(32)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 32)
+        .fullScreenCover(item: Binding(get: { model.watching }, set: { if $0 == nil { model.watch(nil) } })) { video in
+            ScreenShareView(video: video)
+        }
         .overlay(alignment: .topTrailing) {
             if inCall {
                 Button {
@@ -38,6 +54,11 @@ struct CallView: View {
             InviteSheet()
         }
         .noticeAlert()
+    }
+
+    /// Cameras or screens to show.
+    private var hasVideo: Bool {
+        inCall && (model.cameraOn || !model.videos.isEmpty)
     }
 
     /// Talking, past connecting: others may be invited in.
@@ -92,8 +113,12 @@ struct CallView: View {
                 RoundButton(systemImage: "phone.fill", label: "Accept", tint: .green) { model.accept() }
             }
         case .active(_, let muted), .inRoom(_, _, let muted):
-            HStack(spacing: 32) {
+            HStack(spacing: 12) {
                 mute(muted)
+                RoundButton(systemImage: model.cameraOn ? "video.fill" : "video.slash.fill",
+                            label: "Camera",
+                            tint: model.cameraOn ? .white : .gray,
+                            foreground: model.cameraOn ? .black : .white) { model.toggleCamera() }
                 speaker
                 RoundButton(systemImage: "phone.down.fill", label: "End", tint: .red) { model.hangUp() }
             }
@@ -230,6 +255,118 @@ private struct InviteeRow: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(!model.connected || !teammate.isActive || teammate.isInCall)
             }
+        }
+    }
+}
+
+/// The call's videos, as small square tiles: screen shares to tap and
+/// watch, the others' cameras, and ours.
+private struct VideoGrid: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 100, maximum: 170), spacing: 8)], spacing: 8) {
+            ForEach(model.videos.filter { $0.kind == .screenShare }, id: \.trackId) { video in
+                Button {
+                    model.watch(video)
+                } label: {
+                    Tile(name: "\(firstName(video.userId))'s screen") {
+                        VStack(spacing: 6) {
+                            Image(systemName: "rectangle.on.rectangle").font(.title)
+                            Text("Tap to watch").font(.caption2)
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.accentColor.gradient)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Watch \(firstName(video.userId))'s screen")
+            }
+            ForEach(model.videos.filter { $0.kind == .camera }, id: \.trackId) { video in
+                Tile(name: firstName(video.userId)) {
+                    VideoView(trackId: video.trackId, frames: model.frames)
+                        .id(video.trackId)
+                }
+            }
+            if model.cameraOn {
+                Tile(name: "You") {
+                    CameraPreview(session: model.camera.session)
+                }
+                .overlay(alignment: .topTrailing) {
+                    Button {
+                        model.flipCamera()
+                    } label: {
+                        Image(systemName: "arrow.triangle.2.circlepath.camera.fill")
+                            .font(.footnote)
+                            .padding(7)
+                            .background(.black.opacity(0.5), in: Circle())
+                            .foregroundStyle(.white)
+                    }
+                    .padding(5)
+                    .accessibilityLabel("Switch camera")
+                }
+            }
+        }
+    }
+
+    private func firstName(_ userId: String) -> String {
+        model.teammate(userId)?.firstName ?? "Teammate"
+    }
+}
+
+/// A square tile with a name at the bottom.
+private struct Tile<Content: View>: View {
+    let name: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Color.black
+            .aspectRatio(1, contentMode: .fit)
+            .overlay { content }
+            .overlay(alignment: .bottomLeading) {
+                Text(name)
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(.black.opacity(0.5), in: Capsule())
+                    .foregroundStyle(.white)
+                    .padding(5)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// A teammate's screen, full screen: pinch to zoom, double tap to zoom in
+/// or out. Only to look at; drawing and control stay the computer's.
+private struct ScreenShareView: View {
+    @Environment(AppModel.self) private var model
+    let video: RemoteVideo
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.black.ignoresSafeArea()
+            ZoomableVideoView(trackId: video.trackId, frames: model.frames)
+                .ignoresSafeArea()
+            HStack {
+                Text("\(model.teammate(video.userId)?.firstName ?? "Teammate")'s screen")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+                Spacer()
+                Button {
+                    model.watch(nil)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.headline)
+                        .padding(10)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .accessibilityLabel("Close")
+            }
+            .padding()
         }
     }
 }

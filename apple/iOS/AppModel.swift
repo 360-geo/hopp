@@ -80,6 +80,17 @@ final class AppModel {
     /// Callers' email addresses from their pushes, by id: what the Phone
     /// app knows them by before the teammates were fetched.
     private var pushedEmails: [String: String] = [:]
+    /// The others' cameras that are on, and their screen shares.
+    private(set) var videos: [RemoteVideo] = []
+    /// The screen share we're watching.
+    private(set) var watching: RemoteVideo?
+    /// Our camera is on in the call (while the app is in the background it
+    /// pauses, and goes on again when it's back).
+    private(set) var cameraOn = false
+    /// Our camera goes out to the call: on, and the app on screen.
+    private var cameraLive = false
+    let camera = CameraCapture()
+    let frames = VideoFrames()
 
     private var engine: HoppEngine?
     private var engineServer: String?
@@ -130,6 +141,12 @@ final class AppModel {
         }
         let engine = try HoppEngine(server: server, listener: listener)
         engine.setPushToken(token: voip.token, sandbox: Self.pushSandbox)
+        engine.setVideoSink(sink: frames)
+        camera.onFrame = { [engine] buffer, timestampUs in
+            // Retained for the engine, which releases it.
+            let pointer = UInt(bitPattern: Unmanaged.passRetained(buffer).toOpaque())
+            engine.cameraFrame(pixelBuffer: UInt64(pointer), timestampUs: timestampUs)
+        }
         pushState = engine.pushState()
         self.engine = engine
         engineServer = server
@@ -176,6 +193,7 @@ final class AppModel {
     }
 
     func cameToForeground() {
+        if cameraOn, !cameraLive { Task { await goLive() } }
         engine?.reconnectIfNeeded()
         if isSignedIn {
             Task { await refresh() }
@@ -567,6 +585,82 @@ final class AppModel {
         engine?.setMuted(muted: muted)
     }
 
+    // MARK: Video
+
+    /// Turns our camera on in the call, or off.
+    func toggleCamera() {
+        if cameraOn {
+            cameraOn = false
+            stopCamera()
+            return
+        }
+        switch callState {
+        case .active, .inRoom: break
+        default: return
+        }
+        Task {
+            guard await CameraCapture.allowed() else {
+                notice = "Hopp needs the camera to show it in the call. Allow it in Settings."
+                return
+            }
+            cameraOn = true
+            await goLive()
+        }
+    }
+
+    /// Front camera to back, or back to front.
+    func flipCamera() {
+        Task {
+            if await !camera.flip() { notice = "This iPhone has no other camera." }
+        }
+    }
+
+    /// Our camera out to the call: publish it, then send frames.
+    private func goLive() async {
+        guard cameraOn, !cameraLive, let engine else { return }
+        cameraLive = true
+        do {
+            try await engine.setCamera(on: true)
+        } catch {
+            notice = "Couldn't turn the camera on: \(error)"
+            cameraOn = false
+            cameraLive = false
+            return
+        }
+        // Turned off, or the call ended, meanwhile.
+        guard cameraOn, cameraLive else {
+            try? await engine.setCamera(on: false)
+            return
+        }
+        if await !camera.start(camera.position) {
+            notice = "Couldn't start the camera."
+            cameraOn = false
+            stopCamera()
+        }
+    }
+
+    private func stopCamera() {
+        guard cameraLive else { return }
+        cameraLive = false
+        camera.stop()
+        Task { try? await engine?.setCamera(on: false) }
+    }
+
+    /// iOS stops the camera in the background: the call shows none
+    /// meanwhile, instead of a still frame.
+    func wentToBackground() {
+        stopCamera()
+    }
+
+    /// Watches a teammate's screen share (nil: stops).
+    func watch(_ video: RemoteVideo?) {
+        if let watching, watching != video {
+            engine?.watchScreenShare(trackId: watching.trackId, watch: false)
+        }
+        watching = video
+        if let video { engine?.watchScreenShare(trackId: video.trackId, watch: true) }
+    }
+
     // MARK: Missed calls
 
     /// Clears the calls we missed from them, on all our devices.
@@ -689,6 +783,9 @@ final class AppModel {
             Task { await refresh() }
         case .missedCallsChanged:
             Task { await refreshMissedCalls() }
+        case .videosChanged(let videos):
+            self.videos = videos
+            if let watching, !videos.contains(watching) { self.watching = nil }
         case .participantsChanged(let names):
             participants = names
         case .sessionExpired:
@@ -761,6 +858,12 @@ final class AppModel {
             callStartedAt = nil
             joinRequests = []
             inviting = []
+            // The call's tracks are gone with it.
+            cameraOn = false
+            cameraLive = false
+            camera.stop()
+            videos = []
+            watching = nil
         case .outgoing:
             callElsewhere = nil
             invites = []

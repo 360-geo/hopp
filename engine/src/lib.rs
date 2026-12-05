@@ -33,7 +33,7 @@ use tokio::task::JoinHandle;
 
 use api::Api;
 pub use api::{Profile, Teammate};
-use call::{ActiveCall, CallEvent};
+use call::{ActiveCall, CallEvent, FrameSink};
 use messages::{ClientMessage, ServerMessage};
 use signaling::Signaling;
 
@@ -229,6 +229,11 @@ pub enum EngineEvent {
     PushStateChanged {
         state: PushState,
     },
+    /// The others' cameras that are on, and their screen shares, changed.
+    /// Without external media; `VideoSink` gets the frames.
+    VideosChanged {
+        videos: Vec<RemoteVideo>,
+    },
     /// With external media: join the call now, with these. Report back with
     /// `media_joined` or `media_failed`. The call is `Connecting` meanwhile.
     JoinCall {
@@ -274,6 +279,31 @@ pub struct Room {
 #[uniffi::export(with_foreign)]
 pub trait EngineListener: Send + Sync {
     fn on_event(&self, event: EngineEvent);
+}
+
+/// What a teammate's video in the call is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum VideoKind {
+    Camera,
+    ScreenShare,
+}
+
+/// A teammate's video in the call: their camera (on), or their screen.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct RemoteVideo {
+    /// The track's id: `VideoSink` frames name it, and `watch_screen_share`.
+    pub track_id: String,
+    pub user_id: String,
+    pub kind: VideoKind,
+}
+
+/// The app's side for video: gets the frames of the others' cameras, and of
+/// the screen share it watches, on the engine's threads.
+#[uniffi::export(with_foreign)]
+pub trait VideoSink: Send + Sync {
+    /// A frame of `track_id`: a `CVPixelBufferRef`, valid during the call
+    /// only (retain it to keep it).
+    fn on_frame(&self, track_id: String, pixel_buffer: u64);
 }
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -530,6 +560,69 @@ impl HoppEngine {
         self.inner.set_muted(muted);
     }
 
+    // ---- Video (without external media) ----
+
+    /// Where the frames of the others' videos go.
+    pub fn set_video_sink(&self, sink: Option<Arc<dyn VideoSink>>) {
+        *self.inner.video_sink.lock() = sink;
+    }
+
+    /// Turns our camera on in the call (the app then sends `camera_frame`),
+    /// or off. Off by itself when the call ends.
+    pub async fn set_camera(&self, on: bool) -> Result<(), EngineError> {
+        let camera = self
+            .inner
+            .state
+            .lock()
+            .active
+            .as_ref()
+            .map(ActiveCall::camera);
+        let Some(camera) = camera else {
+            return if on {
+                Err(EngineError::Internal {
+                    message: "not in a call".into(),
+                })
+            } else {
+                Ok(())
+            };
+        };
+        self.inner
+            .run(async move {
+                camera
+                    .set(on)
+                    .await
+                    .map_err(|message| EngineError::Internal { message })
+            })
+            .await
+    }
+
+    /// A frame from our camera: a `CVPixelBufferRef` the app retained for
+    /// the engine, upright (portrait). The engine releases it, also when the
+    /// camera is off.
+    pub fn camera_frame(&self, pixel_buffer: u64, timestamp_us: i64) {
+        let camera = self
+            .inner
+            .state
+            .lock()
+            .active
+            .as_ref()
+            .map(ActiveCall::camera);
+        let pixel_buffer = pixel_buffer as usize as *mut std::ffi::c_void;
+        match camera {
+            // Safety: the app hands over a retained CVPixelBufferRef.
+            Some(camera) => unsafe { camera.frame(pixel_buffer, timestamp_us) },
+            None => release_pixel_buffer(pixel_buffer),
+        }
+    }
+
+    /// Shows a teammate's screen share (its frames go to the `VideoSink`),
+    /// or stops.
+    pub fn watch_screen_share(&self, track_id: String, watch: bool) {
+        if let Some(active) = self.inner.state.lock().active.as_ref() {
+            active.watch(&track_id, watch);
+        }
+    }
+
     // ---- Rooms ----
 
     /// The team's rooms, each with who's in it.
@@ -686,6 +779,7 @@ impl HoppEngine {
             listener,
             external_media,
             state: Mutex::new(State::default()),
+            video_sink: Mutex::new(None),
         });
         log::info!("engine: started for {server}");
         Ok(Arc::new(Self {
@@ -720,6 +814,8 @@ pub(crate) struct Inner {
     /// The app joins calls itself (`EngineEvent::JoinCall`).
     external_media: bool,
     state: Mutex<State>,
+    /// Where the others' video frames go.
+    video_sink: Mutex<Option<Arc<dyn VideoSink>>>,
 }
 
 struct State {
@@ -1731,13 +1827,28 @@ impl Inner {
                 return;
             }
             let weak = Arc::downgrade(&engine);
+            let frames = Arc::downgrade(&engine);
+            let on_frame: FrameSink = Arc::new(move |track_id, pixel_buffer| {
+                let Some(engine) = frames.upgrade() else {
+                    return;
+                };
+                let sink = engine.video_sink.lock().clone();
+                if let Some(sink) = sink {
+                    sink.on_frame(track_id.to_owned(), pixel_buffer as usize as u64);
+                }
+            });
             let joined = match engine.api.livekit_url().await {
                 Ok(url) => {
-                    ActiveCall::connect(&url, &tokens.audio, move |event| {
-                        if let Some(engine) = weak.upgrade() {
-                            engine.on_call_event(generation, event);
-                        }
-                    })
+                    ActiveCall::connect(
+                        &url,
+                        &tokens.audio,
+                        move |event| {
+                            if let Some(engine) = weak.upgrade() {
+                                engine.on_call_event(generation, event);
+                            }
+                        },
+                        on_frame,
+                    )
                     .await
                 }
                 Err(e) => Err(format!("asking for the call server: {e}")),
@@ -1800,6 +1911,7 @@ impl Inner {
             CallEvent::Participants(names) => {
                 self.emit([EngineEvent::ParticipantsChanged { names }])
             }
+            CallEvent::Videos(videos) => self.emit([EngineEvent::VideosChanged { videos }]),
             CallEvent::Disconnected => self.end_call_locally(true),
             CallEvent::MovedElsewhere => self.on_moved_elsewhere(),
         }
@@ -2209,6 +2321,22 @@ impl Inner {
         }
     }
 }
+
+/// Lets go of a pixel buffer the app handed over that has nowhere to go.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+fn release_pixel_buffer(pixel_buffer: *mut std::ffi::c_void) {
+    #[link(name = "CoreVideo", kind = "framework")]
+    extern "C" {
+        fn CVPixelBufferRelease(pixel_buffer: *mut std::ffi::c_void);
+    }
+    if !pixel_buffer.is_null() {
+        // Safety: the app retained it for us.
+        unsafe { CVPixelBufferRelease(pixel_buffer) }
+    }
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
+fn release_pixel_buffer(_pixel_buffer: *mut std::ffi::c_void) {}
 
 /// An id for a request to join, unique enough among one user's requests.
 fn new_request_id(generation: u64) -> String {

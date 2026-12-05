@@ -22,6 +22,7 @@ struct HoppApp: App {
         .onChange(of: scenePhase) { _, phase in
             // The connection drops while the app is in the background.
             if phase == .active { model.cameToForeground() }
+            if phase == .background { model.wentToBackground() }
         }
     }
 }

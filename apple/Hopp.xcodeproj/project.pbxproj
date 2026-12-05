@@ -38,6 +38,7 @@
 		852A4EDE9FB243D5F42DB68E /* tray-dark-notification.png in Resources */ = {isa = PBXBuildFile; fileRef = CB569821B71957083713CE22 /* tray-dark-notification.png */; };
 		869C79D010F7892E5CD449F9 /* rejected.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = E72F98DD361D7040A7C3A63F /* rejected.mp3 */; };
 		876E660D55C43660C975B0E4 /* CallKitBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBB5ADDEB9B0BB83DF39AC98 /* CallKitBridge.swift */; };
+		87A0276B8D79C54C4C2F1EA5 /* VideoViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C6E5125742B366BFA145F3B /* VideoViews.swift */; };
 		88339C8651F522503E75DD7D /* GLKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA590739421F6A3C45832BBC /* GLKit.framework */; };
 		929FD68A765EED3B29D9DB51 /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6BD3AAC70FF4D4F91474F24 /* SignInView.swift */; };
 		9672C78D0E29582F0D75DD79 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F449BC330B4319A4118177AB /* Security.framework */; };
@@ -45,6 +46,7 @@
 		A1B35C2A97B343BA5E999990 /* Panels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A45BE8E5C394F2553203D0F4 /* Panels.swift */; };
 		A9E7CB40867DFE7DB7F84318 /* participant-left.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 1B877FA40E7A8D6D5DFA0F89 /* participant-left.mp3 */; };
 		AAB8E36A155F2DE491BD7255 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 825B5BD622C5F5FDC111AD2A /* CoreGraphics.framework */; };
+		AE2334636197C42FFE9B83E3 /* CameraCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6519E7F338D415AC66A1DD80 /* CameraCapture.swift */; };
 		B2FB9D9B062165EECDCC5A4B /* HoppEngineFFI.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = CEAC3A4F44E9A74FABA62460 /* HoppEngineFFI.xcframework */; };
 		B8811F8E1488B54FEDF6EE87 /* hopp_engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D670B4D3DDCF94C712F756A /* hopp_engine.swift */; };
 		C241C73B6E9658FB123E2AF6 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 774C3EACF57DE6E5B379D92F /* Sparkle */; };
@@ -90,6 +92,7 @@
 		5328037C0B4F09E944298B3E /* icon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = icon.icns; sourceTree = "<group>"; };
 		59B5FFF33E9F3BCF7AF80313 /* Notifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifier.swift; sourceTree = "<group>"; };
 		61DBF4E062AC7F27FBE23161 /* VoIPPush.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoIPPush.swift; sourceTree = "<group>"; };
+		6519E7F338D415AC66A1DD80 /* CameraCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraCapture.swift; sourceTree = "<group>"; };
 		6D670B4D3DDCF94C712F756A /* hopp_engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = hopp_engine.swift; sourceTree = "<group>"; };
 		6E7B3D4F48DC193CA608BCF4 /* incoming-call.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = "incoming-call.mp3"; sourceTree = "<group>"; };
 		70D1B63C271693B81B005712 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
@@ -98,6 +101,7 @@
 		89F945F8F703503AF39540F7 /* PanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelView.swift; sourceTree = "<group>"; };
 		8D80F29345A13BC552720289 /* ring1.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = ring1.mp3; sourceTree = "<group>"; };
 		99662217B131E35497FC9EC5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		9C6E5125742B366BFA145F3B /* VideoViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoViews.swift; sourceTree = "<group>"; };
 		A18269F67D587C1DF0C1580A /* TeammatesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TeammatesView.swift; sourceTree = "<group>"; };
 		A45BE8E5C394F2553203D0F4 /* Panels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels.swift; sourceTree = "<group>"; };
 		A677666F8D21D41720A42B46 /* LoginItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginItem.swift; sourceTree = "<group>"; };
@@ -175,11 +179,13 @@
 				F821595A61042BEBF7F8F9AD /* AudioSession.swift */,
 				DBB5ADDEB9B0BB83DF39AC98 /* CallKitBridge.swift */,
 				CCE8D636D34C2827CB0C87FA /* CallView.swift */,
+				6519E7F338D415AC66A1DD80 /* CameraCapture.swift */,
 				072C06C1B6B251AAB8DBDB88 /* Hopp.entitlements */,
 				B008A1A7A52D436F21CA6D59 /* HoppApp.swift */,
 				4ECE9191CB2314FC7E485052 /* Info.plist */,
 				F6BD3AAC70FF4D4F91474F24 /* SignInView.swift */,
 				A18269F67D587C1DF0C1580A /* TeammatesView.swift */,
+				9C6E5125742B366BFA145F3B /* VideoViews.swift */,
 				61DBF4E062AC7F27FBE23161 /* VoIPPush.swift */,
 			);
 			path = iOS;
@@ -453,12 +459,14 @@
 				17557807CEFF6DA4ED845CF1 /* AudioSession.swift in Sources */,
 				876E660D55C43660C975B0E4 /* CallKitBridge.swift in Sources */,
 				2A4AA57E235EFA57EC2DDB16 /* CallView.swift in Sources */,
+				AE2334636197C42FFE9B83E3 /* CameraCapture.swift in Sources */,
 				4653860A33D7DD624A50DE75 /* EngineSupport.swift in Sources */,
 				D71EBB3E5AFE5C86DF6D65A9 /* HoppApp.swift in Sources */,
 				4823F27116F89D1529B9AB74 /* Keychain.swift in Sources */,
 				70C5AB8AE27108E833D22CC0 /* MissedCall.swift in Sources */,
 				929FD68A765EED3B29D9DB51 /* SignInView.swift in Sources */,
 				384538FB5770323B6C967E81 /* TeammatesView.swift in Sources */,
+				87A0276B8D79C54C4C2F1EA5 /* VideoViews.swift in Sources */,
 				C9E8794C3403EFB6DDCE8DC6 /* VoIPPush.swift in Sources */,
 				B8811F8E1488B54FEDF6EE87 /* hopp_engine.swift in Sources */,
 			);

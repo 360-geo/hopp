@@ -625,6 +625,8 @@ final class MacModel {
             Task { await refresh() }
         case .missedCallsChanged:
             Task { await refreshMissedCalls() }
+        case .videosChanged:
+            break // hopp_core shows the call's video
         case .participantsChanged:
             break // hopp_core reports the call's participants
         case .sessionExpired:
