@@ -324,6 +324,28 @@ impl Api {
             .map(drop)
     }
 
+    pub(crate) async fn missed_calls(&self) -> Result<Vec<crate::MissedCall>, EngineError> {
+        self.get("api/auth/missed-calls").await
+    }
+
+    /// Clears our missed calls from `caller_id`, or all, on all our apps.
+    pub(crate) async fn clear_missed_calls(
+        &self,
+        caller_id: Option<&str>,
+    ) -> Result<(), EngineError> {
+        let mut url = self
+            .inner
+            .base
+            .join("api/auth/missed-calls")
+            .expect("static path");
+        if let Some(caller_id) = caller_id {
+            url.path_segments_mut()
+                .expect("an http url")
+                .push(caller_id);
+        }
+        self.request(Method::DELETE, url, None).await.map(drop)
+    }
+
     /// Registers the iPhone's VoIP push token, so an incoming call wakes it.
     /// Whether the server sends pushes at all: it needs an APNs key.
     pub(crate) async fn save_push_token(

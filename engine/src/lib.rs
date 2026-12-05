@@ -184,6 +184,9 @@ pub enum EngineEvent {
     CallMovedElsewhere,
     /// Someone came online or went into or out of a call: fetch teammates again.
     TeammatesChanged,
+    /// A call was missed, or missed calls were cleared on another device:
+    /// fetch `missed_calls` again.
+    MissedCallsChanged,
     /// The names of the others in the call.
     ParticipantsChanged {
         names: Vec<String>,
@@ -245,6 +248,17 @@ pub struct CallElsewhere {
     pub peer_ids: Vec<String>,
     /// For a call in one of the team's rooms.
     pub room_name: Option<String>,
+}
+
+/// A teammate whose calls we missed, on any of our devices, and haven't
+/// cleared.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Deserialize, uniffi::Record)]
+pub struct MissedCall {
+    pub caller_id: String,
+    /// Their last missed call, in Unix seconds.
+    pub at: i64,
+    /// How many of their calls we missed.
+    pub count: u32,
 }
 
 /// One of the team's rooms, with who's in it.
@@ -572,6 +586,30 @@ impl HoppEngine {
         let result = self
             .inner
             .run(async move { api.delete_room(&room_id).await })
+            .await;
+        self.inner.check_session(result)
+    }
+
+    // ---- Missed calls ----
+
+    /// The teammates whose calls we missed, the last first. The same on all
+    /// our devices: `MissedCallsChanged` says when to fetch them again.
+    pub async fn missed_calls(&self) -> Result<Vec<MissedCall>, EngineError> {
+        let api = self.inner.api.clone();
+        let result = self
+            .inner
+            .run(async move { api.missed_calls().await })
+            .await;
+        self.inner.check_session(result)
+    }
+
+    /// Clears the calls we missed from `caller_id`, or all of them, on all
+    /// our devices.
+    pub async fn clear_missed_calls(&self, caller_id: Option<String>) -> Result<(), EngineError> {
+        let api = self.inner.api.clone();
+        let result = self
+            .inner
+            .run(async move { api.clear_missed_calls(caller_id.as_deref()).await })
             .await;
         self.inner.check_session(result)
     }
@@ -1341,8 +1379,8 @@ impl Inner {
         match message {
             ServerMessage::IncomingCall { caller_id } => self.on_incoming_call(caller_id),
             ServerMessage::CallRinging { callee_id } => self.on_call_ringing(callee_id),
-            ServerMessage::IncomingCallHandled { caller_id } => {
-                self.on_incoming_call_handled(caller_id)
+            ServerMessage::IncomingCallHandled { caller_id, missed } => {
+                self.on_incoming_call_handled(caller_id, missed)
             }
             ServerMessage::CalleeOffline { callee_id } => {
                 self.end_invite(&callee_id, None, InviteOutcome::Offline, false);
@@ -1392,6 +1430,7 @@ impl Inner {
                 state.send(ClientMessage::PresenceAck { room, in_call });
             }
             ServerMessage::TeammatesChanged => self.emit([EngineEvent::TeammatesChanged]),
+            ServerMessage::MissedCallsChanged => self.emit([EngineEvent::MissedCallsChanged]),
             ServerMessage::IncomingJoinRequest {
                 requester_id,
                 request_id,
@@ -1482,8 +1521,10 @@ impl Inner {
     }
 
     /// Another of our apps answered or declined: stop ringing here. The app
-    /// that did it isn't ringing any more, so it isn't affected.
-    fn on_incoming_call_handled(&self, caller_id: String) {
+    /// that did it isn't ringing any more, so it isn't affected. `missed`:
+    /// nobody answered (another app gave up ringing first), so it's missed
+    /// here too.
+    fn on_incoming_call_handled(&self, caller_id: String, missed: bool) {
         let events = {
             let mut state = self.state.lock();
             if state.call
@@ -1493,11 +1534,17 @@ impl Inner {
             {
                 return;
             }
-            log::info!("engine: call from {caller_id} taken on another device");
+            log::info!(
+                "engine: call from {caller_id} handled on another device (missed: {missed})"
+            );
             if let Some(timer) = state.timer.take() {
                 timer.abort();
             }
-            vec![state.transition(CallState::Idle), EngineEvent::CallEnded]
+            let mut events = vec![state.transition(CallState::Idle), EngineEvent::CallEnded];
+            if missed {
+                events.push(EngineEvent::CallMissed { caller_id });
+            }
+            events
         };
         self.emit(events);
     }
@@ -2303,6 +2350,7 @@ mod tests {
             .inner
             .on_server_message(ServerMessage::IncomingCallHandled {
                 caller_id: "usr_9".into(),
+                missed: false,
             });
         assert_eq!(engine.call_state(), incoming);
 
@@ -2310,6 +2358,7 @@ mod tests {
             .inner
             .on_server_message(ServerMessage::IncomingCallHandled {
                 caller_id: "usr_1".into(),
+                missed: false,
             });
         assert_eq!(engine.call_state(), CallState::Idle);
         wait_for(&rx, Duration::from_secs(1), |e| {
@@ -2347,6 +2396,49 @@ mod tests {
             |e| matches!(e, EngineEvent::CallMissed { caller_id } if caller_id == "usr_3"),
         );
         assert!(matches!(engine.call_state(), CallState::Active { .. }));
+    }
+
+    #[test]
+    fn reads_missed_calls_as_the_server_sends_them() {
+        let calls: Vec<MissedCall> =
+            serde_json::from_str(r#"[{"caller_id":"usr_1","at":1764930000,"count":2}]"#).unwrap();
+        assert_eq!(
+            calls,
+            vec![MissedCall {
+                caller_id: "usr_1".into(),
+                at: 1764930000,
+                count: 2
+            }]
+        );
+    }
+
+    #[test]
+    fn a_call_another_device_gave_up_on_is_missed_here_too() {
+        let (tx, rx) = std_mpsc::channel();
+        let engine =
+            HoppEngine::new("127.0.0.1:9".into(), Arc::new(Recorder(Mutex::new(tx)))).unwrap();
+        engine.inner.on_server_message(ServerMessage::IncomingCall {
+            caller_id: "usr_1".into(),
+        });
+        engine
+            .inner
+            .on_server_message(ServerMessage::IncomingCallHandled {
+                caller_id: "usr_1".into(),
+                missed: true,
+            });
+        assert_eq!(engine.call_state(), CallState::Idle);
+        wait_for(
+            &rx,
+            Duration::from_secs(1),
+            |e| matches!(e, EngineEvent::CallMissed { caller_id } if caller_id == "usr_1"),
+        );
+
+        engine
+            .inner
+            .on_server_message(ServerMessage::MissedCallsChanged);
+        wait_for(&rx, Duration::from_secs(1), |e| {
+            matches!(e, EngineEvent::MissedCallsChanged)
+        });
     }
 
     #[test]

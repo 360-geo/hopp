@@ -16,9 +16,11 @@ pub(crate) enum ServerMessage {
         callee_id: String,
     },
     /// One of our apps (maybe this one) answered or declined the call from
-    /// `caller_id`: the others stop ringing.
+    /// `caller_id`: the others stop ringing. `missed`: nobody answered it (an
+    /// app gave up ringing, or we were in another call).
     IncomingCallHandled {
         caller_id: String,
+        missed: bool,
     },
     /// The teammate we called isn't connected.
     CalleeOffline {
@@ -47,6 +49,8 @@ pub(crate) enum ServerMessage {
     },
     /// A teammate came online, or someone's call state changed.
     TeammatesChanged,
+    /// Our missed calls changed: one was missed, or cleared on another app.
+    MissedCallsChanged,
     /// Someone asks to join the call we're in.
     IncomingJoinRequest {
         requester_id: String,
@@ -123,6 +127,7 @@ pub(crate) fn parse(raw: &str) -> Option<ServerMessage> {
         },
         "incoming_call_handled" => ServerMessage::IncomingCallHandled {
             caller_id: text(p, "caller_id")?,
+            missed: p.get("missed").and_then(|v| v.as_bool()).unwrap_or(false),
         },
         "callee_offline" => ServerMessage::CalleeOffline {
             callee_id: text(p, "callee_id")?,
@@ -143,6 +148,7 @@ pub(crate) fn parse(raw: &str) -> Option<ServerMessage> {
             room: text(p, "room")?,
         },
         "teammate_online" | "presence_changed" => ServerMessage::TeammatesChanged,
+        "missed_calls_changed" => ServerMessage::MissedCallsChanged,
         "incoming_join_request" => ServerMessage::IncomingJoinRequest {
             requester_id: text(p, "requester_id")?,
             request_id: text(p, "request_id")?,
@@ -368,8 +374,22 @@ mod tests {
         assert_eq!(
             parse(r#"{"type":"incoming_call_handled","payload":{"caller_id":"usr_1"}}"#),
             Some(ServerMessage::IncomingCallHandled {
-                caller_id: "usr_1".into()
+                caller_id: "usr_1".into(),
+                missed: false,
             })
+        );
+        assert_eq!(
+            parse(
+                r#"{"type":"incoming_call_handled","payload":{"caller_id":"usr_1","missed":true}}"#
+            ),
+            Some(ServerMessage::IncomingCallHandled {
+                caller_id: "usr_1".into(),
+                missed: true,
+            })
+        );
+        assert_eq!(
+            parse(r#"{"type":"missed_calls_changed","payload":{}}"#),
+            Some(ServerMessage::MissedCallsChanged)
         );
     }
 
