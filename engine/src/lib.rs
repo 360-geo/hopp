@@ -898,7 +898,10 @@ impl Inner {
         let Some(session) = self.api.token() else {
             return;
         };
-        match (self.state.lock().push_token.clone(), old) {
+        // Its own statement: a guard in the match would be held through
+        // register_push_token, which locks again (a deadlock).
+        let new = self.state.lock().push_token.clone();
+        match (new, old) {
             (Some(_), _) => self.register_push_token(),
             (None, Some((old, _))) => {
                 let api = self.api.clone();
@@ -2143,6 +2146,19 @@ mod tests {
                 failure: CallFailure::NotConnected
             }
         )
+    }
+
+    #[test]
+    fn takes_a_push_token_while_signed_in() {
+        let (engine, _rx) = signed_in_engine("127.0.0.1:9");
+        let (done, finished) = std_mpsc::channel();
+        std::thread::spawn(move || {
+            engine.set_push_token(Some("ab".repeat(32)), false);
+            let _ = done.send(());
+        });
+        finished
+            .recv_timeout(Duration::from_secs(2))
+            .expect("set_push_token hung");
     }
 
     #[test]
