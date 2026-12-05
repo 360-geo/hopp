@@ -349,6 +349,18 @@ final class MacModel {
         missedCalls = []
     }
 
+    #if DEBUG
+    /// Snapshots only (HOPP_SNAPSHOTS): missed calls from the first
+    /// teammates, to see the card; `false` clears them again.
+    func showSampleMissedCalls(_ show: Bool) {
+        missedCalls = show
+            ? teammates.prefix(2).enumerated().map { index, teammate in
+                MissedCall(callerID: teammate.id, at: Date().addingTimeInterval(-600 * Double(index + 1)))
+            }
+            : []
+    }
+    #endif
+
     private func callMissed(from callerID: String) {
         missedCalls.removeAll { $0.callerID == callerID }
         missedCalls.append(MissedCall(callerID: callerID, at: Date()))

@@ -1,3 +1,4 @@
+import Intents
 import SwiftUI
 
 @main
@@ -9,6 +10,13 @@ struct HoppApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
+                // A Hopp call in the Phone app's recents, tapped: call back.
+                .onContinueUserActivity("INStartCallIntent") { activity in
+                    let intent = activity.interaction?.intent as? INStartCallIntent
+                    if let userId = intent?.contacts?.first?.personHandle?.value {
+                        model.callBack(userId)
+                    }
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             // The connection drops while the app is in the background.

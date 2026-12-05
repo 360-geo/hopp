@@ -433,49 +433,69 @@ private struct LevelMeter: View {
     }
 }
 
-/// Calls we didn't take: call back, or clear them.
+/// Calls we didn't take: call back, or clear them. Rows like the
+/// teammates' below.
 private struct MissedCallsCard: View {
     @Environment(MacModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label("Missed calls", systemImage: "phone.arrow.down.left")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.red)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Image(systemName: "phone.arrow.down.left.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                Text(model.missedCalls.count == 1 ? "Missed call" : "Missed calls")
+                    .font(.system(size: 12, weight: .semibold))
                 Spacer()
-                Button("Clear") { model.clearMissedCalls() }
-                    .buttonStyle(.link)
-                    .font(.caption)
-            }
-            ForEach(model.missedCalls.reversed()) { missed in
-                let teammate = model.teammate(missed.callerID)
-                HStack(spacing: 8) {
-                    Avatar(name: teammate?.name ?? "?", url: teammate?.avatarUrl, size: 24)
-                    Text(teammate?.name ?? "A teammate").lineLimit(1)
-                    Text(missed.at, format: Self.timeFormat(missed.at))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if let teammate {
-                        Button("Call back") { model.call(teammate) }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(!model.connected || !teammate.isCallable || teammate.isInCall)
-                    }
-                    Button {
-                        model.clearMissedCall(from: missed.callerID)
-                    } label: {
-                        Image(systemName: "xmark").font(.caption)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .help("Clear")
+                if model.missedCalls.count > 1 {
+                    ClearAllButton { model.clearMissedCalls() }
                 }
             }
+            .foregroundStyle(.red)
+            .padding(.horizontal, 6)
+            .padding(.bottom, 4)
+            ForEach(model.missedCalls.reversed()) { missed in
+                MissedCallRow(missed: missed)
+            }
         }
-        .padding(10)
-        .background(.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        .padding(8)
+        .background(.red.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+private struct MissedCallRow: View {
+    @Environment(MacModel.self) private var model
+    let missed: MissedCall
+    @State private var hovering = false
+
+    var body: some View {
+        let teammate = model.teammate(missed.callerID)
+        let name = teammate?.name ?? "A teammate"
+        HStack(spacing: 10) {
+            Avatar(name: name, url: teammate?.avatarUrl, size: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name)
+                    .font(.system(size: 13))
+                    .lineLimit(1)
+                Text(missed.at, format: Self.timeFormat(missed.at))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            if let teammate {
+                RowButton(systemImage: "phone.fill", tint: .green, prominent: true, help: "Call \(teammate.firstName) back") {
+                    model.call(teammate)
+                }
+                .disabled(!model.connected || !teammate.isCallable || teammate.isInCall)
+            }
+            RowButton(systemImage: "xmark", tint: .secondary, help: "Remove") {
+                model.clearMissedCall(from: missed.callerID)
+            }
+        }
+        .padding(.horizontal, 6)
+        .frame(height: 42)
+        .background(hovering ? Color.primary.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
     }
 
     /// "14:02" today, "Tue 14:02" before.
@@ -483,6 +503,25 @@ private struct MissedCallsCard: View {
         Calendar.current.isDateInToday(date)
             ? .dateTime.hour().minute()
             : .dateTime.weekday(.abbreviated).hour().minute()
+    }
+}
+
+/// "Clear all", as a small capsule that's easy to hit.
+private struct ClearAllButton: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text("Clear all")
+                .font(.system(size: 11, weight: .semibold))
+                .padding(.horizontal, 10)
+                .frame(height: 22)
+                .background(Capsule().fill(.red.opacity(hovering ? 0.2 : 0.12)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }
 

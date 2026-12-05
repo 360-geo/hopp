@@ -78,6 +78,8 @@ targets:
         NSCameraUsageDescription: Hopp's calls are audio only; it doesn't turn on your camera.
         # Keep the call going with the screen locked.
         UIBackgroundModes: [audio, voip]
+        # Calling back from the Phone app's recents opens Hopp with this.
+        NSUserActivityTypes: [INStartCallIntent]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false

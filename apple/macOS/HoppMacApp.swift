@@ -259,6 +259,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try? image.representation(using: .png, properties: [:])?.write(to: file)
             }
             windows["settings"]?.close()
+
+            // The menu bar panel, with missed calls to show.
+            model.showSampleMissedCalls(true)
+            showPanel()
+            try? await Task.sleep(for: .seconds(1))
+            if let view = panel?.contentView, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: image)
+                let file = URL(fileURLWithPath: folder).appendingPathComponent("panel.png")
+                try? image.representation(using: .png, properties: [:])?.write(to: file)
+            }
+            panel?.orderOut(nil)
+            model.showSampleMissedCalls(false)
         }
     }
     #endif

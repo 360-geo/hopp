@@ -35,6 +35,8 @@ final class AppModel {
     private(set) var joinRequests: [JoinRequest] = []
     /// A message to show once, such as why a call didn't go through.
     var notice: String?
+    /// A call back from the Phone app's recents, placed once connected.
+    private var pendingCallBack: String?
 
     private var engine: HoppEngine?
     private var engineServer: String?
@@ -137,6 +139,10 @@ final class AppModel {
         do {
             if profile == nil { profile = try await engine.profile() }
             teammates = try await engine.teammates().sortedForList()
+            if let id = pendingCallBack, connected, let teammate = teammate(id) {
+                pendingCallBack = nil
+                call(teammate)
+            }
             if case .idle = callState {
                 callElsewhere = try await engine.callElsewhere()
             } else {
@@ -178,6 +184,23 @@ final class AppModel {
             if await callKit.startCall(to: teammate.id, name: teammate.name) { return }
             audio.activate()
             engine?.call(teammateId: teammate.id)
+        }
+    }
+
+    /// Calls a teammate back from the Phone app's recents: at once if we're
+    /// connected, else as soon as we are (the app may just be starting).
+    func callBack(_ userId: String) {
+        if connected, let teammate = teammate(userId) {
+            call(teammate)
+            return
+        }
+        pendingCallBack = userId
+        engine?.reconnectIfNeeded()
+        Task {
+            try? await Task.sleep(for: .seconds(15))
+            guard pendingCallBack == userId else { return }
+            pendingCallBack = nil
+            notice = CallFailure.notConnected.message
         }
     }
 

@@ -24,8 +24,8 @@ final class CallKitBridge: NSObject {
         configuration.maximumCallGroups = 1
         configuration.maximumCallsPerCallGroup = 1
         configuration.supportedHandleTypes = [.generic]
-        // Calling back from the Phone app's recents would need more work.
-        configuration.includesCallsInRecents = false
+        // In the Phone app's recents; tapping one calls back (HoppApp).
+        configuration.includesCallsInRecents = true
         provider = CXProvider(configuration: configuration)
         super.init()
         provider.setDelegate(self, queue: nil) // the main queue
