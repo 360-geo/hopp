@@ -34,6 +34,26 @@ struct TeammatesView: View {
                         }
                     }
                 }
+                if !model.missedCalls.isEmpty {
+                    Section {
+                        ForEach(model.missedCalls.reversed()) { missed in
+                            MissedCallRow(missed: missed)
+                        }
+                        .onDelete { offsets in
+                            let newestFirst = Array(model.missedCalls.reversed())
+                            for index in offsets { model.clearMissedCall(from: newestFirst[index].callerID) }
+                        }
+                    } header: {
+                        HStack {
+                            Label("Missed calls", systemImage: "phone.arrow.down.left.fill")
+                                .foregroundStyle(.red)
+                            Spacer()
+                            Button("Clear all") { model.clearMissedCalls() }
+                                .font(.subheadline.weight(.semibold))
+                                .textCase(nil)
+                        }
+                    }
+                }
                 Section("Teammates") {
                     ForEach(model.teammates, id: \.id) { teammate in
                         TeammateRow(teammate: teammate)
@@ -110,5 +130,48 @@ private struct TeammateRow: View {
     /// Without a connection we don't know who's online.
     private var status: String {
         teammate.status(connected: model.connected, me: model.profile?.id, others: model.teammates)
+    }
+}
+
+/// A call that rang here and nowhere was answered: call back, or swipe it away.
+private struct MissedCallRow: View {
+    @Environment(AppModel.self) private var model
+    let missed: MissedCall
+
+    var body: some View {
+        let teammate = model.teammate(missed.callerID)
+        HStack(spacing: 12) {
+            Avatar(name: model.callerName(missed.callerID))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.callerName(missed.callerID))
+                Text(missed.at, format: Self.timeFormat(missed.at))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if let teammate {
+                Button {
+                    model.call(teammate)
+                } label: {
+                    Image(systemName: "phone.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.green)
+                .disabled(!teammate.isCallable || !model.connected || !isIdle)
+                .accessibilityLabel("Call \(teammate.name) back")
+            }
+        }
+    }
+
+    private var isIdle: Bool {
+        if case .idle = model.callState { return true }
+        return false
+    }
+
+    /// "14:02" today, "Tue 14:02" before.
+    private static func timeFormat(_ date: Date) -> Date.FormatStyle {
+        Calendar.current.isDateInToday(date)
+            ? .dateTime.hour().minute()
+            : .dateTime.weekday(.abbreviated).hour().minute()
     }
 }

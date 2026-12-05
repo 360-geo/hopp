@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import UIKit
+import UserNotifications
 
 /// The app's state, fed by the shared Rust engine (`HoppEngine`).
 @MainActor
@@ -37,6 +39,22 @@ final class AppModel {
     var notice: String?
     /// A call back from the Phone app's recents, placed once connected.
     private var pendingCallBack: String?
+    /// Calls that rang here and nowhere were answered, newest last. Kept
+    /// across restarts; the app's badge counts them.
+    private(set) var missedCalls: [MissedCall] = MissedCall.saved() {
+        didSet {
+            MissedCall.save(missedCalls)
+            UNUserNotificationCenter.current().setBadgeCount(missedCalls.count)
+        }
+    }
+    /// Muted while the call rings or connects: it starts that way.
+    private(set) var startMuted = false
+    /// An incoming call just ended: missed (`callMissed` follows at once)
+    /// or taken elsewhere, which the Phone app's recents show differently.
+    private var incomingEnding = false
+    /// Callers' names from their pushes, for a missed call from before the
+    /// teammates were fetched.
+    private var pushedNames: [String: String] = [:]
 
     private var engine: HoppEngine?
     private var engineServer: String?
@@ -129,7 +147,11 @@ final class AppModel {
 
     func cameToForeground() {
         engine?.reconnectIfNeeded()
-        if isSignedIn { Task { await refresh() } }
+        if isSignedIn {
+            Task { await refresh() }
+            // For missed calls; asked once, while the app is on screen.
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        }
     }
 
     // MARK: Teammates
@@ -164,6 +186,11 @@ final class AppModel {
         teammates.first { $0.id == id }
     }
 
+    /// A caller's name, also before the teammates are fetched.
+    func callerName(_ id: String) -> String {
+        teammate(id)?.name ?? pushedNames[id] ?? "A teammate"
+    }
+
     // MARK: Calls
     // The buttons go through CallKit, which then asks for the `perform…`
     // below, as it does for its own screen and the car. Without a CallKit
@@ -181,6 +208,7 @@ final class AppModel {
                 notice = Self.microphoneNeeded
                 return
             }
+            clearMissedCall(from: teammate.id)
             if await callKit.startCall(to: teammate.id, name: teammate.name) { return }
             audio.activate()
             engine?.call(teammateId: teammate.id)
@@ -261,8 +289,9 @@ final class AppModel {
         if !callKit.end() { engine?.hangUp() }
     }
 
+    /// Mutes, or not; before the call is on, it starts that way.
     func setMuted(_ muted: Bool) {
-        if !callKit.setMuted(muted) { engine?.setMuted(muted: muted) }
+        if !callKit.setMuted(muted) { performSetMuted(muted) }
     }
 
     func setSpeaker(_ on: Bool) {
@@ -329,7 +358,43 @@ final class AppModel {
         }
     }
 
-    func performSetMuted(_ muted: Bool) { engine?.setMuted(muted: muted) }
+    func performSetMuted(_ muted: Bool) {
+        switch callState {
+        case .active, .inRoom: break
+        default: startMuted = muted
+        }
+        engine?.setMuted(muted: muted)
+    }
+
+    // MARK: Missed calls
+
+    func clearMissedCall(from callerId: String) {
+        guard missedCalls.contains(where: { $0.callerID == callerId }) else { return }
+        missedCalls.removeAll { $0.callerID == callerId }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(
+            withIdentifiers: [MissedCall.notificationID(callerId)])
+    }
+
+    func clearMissedCalls() {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(
+            withIdentifiers: missedCalls.map { MissedCall.notificationID($0.callerID) })
+        missedCalls = []
+    }
+
+    /// A call rang here and nowhere was it answered: listed, and told in a
+    /// notification when the app isn't on screen.
+    private func callMissed(from callerId: String) {
+        missedCalls.removeAll { $0.callerID == callerId }
+        missedCalls.append(MissedCall(callerID: callerId, at: Date()))
+        guard UIApplication.shared.applicationState != .active else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Missed call"
+        content.body = "\(callerName(callerId)) tried to call you."
+        content.sound = .default
+        content.badge = NSNumber(value: missedCalls.count)
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: MissedCall.notificationID(callerId), content: content, trigger: nil))
+    }
 
     func audioActivated() {
         audio.activated()
@@ -348,6 +413,7 @@ final class AppModel {
     /// (`callStateChanged`). If that doesn't happen soon after connecting,
     /// the call is over: they hung up, or another device took it.
     private func incomingCallPushed(from callerId: String, name: String, completion: @escaping () -> Void) {
+        pushedNames[callerId] = name
         let name = teammate(callerId)?.name ?? name
         callKit.reportPushed(from: callerId, name: name, completion: completion)
         guard isSignedIn, let engine else {
@@ -426,12 +492,17 @@ final class AppModel {
             joinRequests.removeAll { $0.requestID == requestId }
         case .inviteReceived, .inviteEnded, .outgoingInviteEnded:
             break // invites are the Mac app's for now
-        case .callMissed:
-            break // CallKit lists missed calls in Phone's recents
+        case .callMissed(let callerId):
+            callMissed(from: callerId)
+            if incomingEnding {
+                incomingEnding = false
+                callKit.ended(.unanswered)
+            }
         }
     }
 
     private func callStateChanged(to state: CallState) {
+        let previous = callState
         callState = state
         // Kept through Idle: the failure that ends the asking comes after it.
         switch state {
@@ -441,7 +512,20 @@ final class AppModel {
         }
         switch state {
         case .idle:
-            callKit.ended()
+            if case .incoming = previous {
+                // Missed, if `callMissed` follows; else taken on another device.
+                incomingEnding = true
+                Task {
+                    await Task.yield()
+                    try? await Task.sleep(for: .milliseconds(200))
+                    guard incomingEnding else { return }
+                    incomingEnding = false
+                    callKit.ended(.answeredElsewhere)
+                }
+            } else {
+                callKit.ended()
+            }
+            startMuted = false
             audio.callEnded()
             speakerOn = false
             participants = []
@@ -472,7 +556,12 @@ final class AppModel {
         case .connecting, .joiningRoom:
             audio.stopSound()
             callKit.connecting()
-        case .active, .inRoom:
+        case .active(let peerId, _):
+            clearMissedCall(from: peerId)
+            audio.stopSound()
+            callKit.connected()
+            if callStartedAt == nil { callStartedAt = Date() }
+        case .inRoom:
             audio.stopSound()
             callKit.connected()
             if callStartedAt == nil { callStartedAt = Date() }

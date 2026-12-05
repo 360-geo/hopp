@@ -480,6 +480,8 @@ impl HoppEngine {
         self.inner.hang_up();
     }
 
+    /// Mutes the microphone, or not. Before the call is on (ringing,
+    /// connecting), it starts that way.
     pub fn set_muted(&self, muted: bool) {
         self.inner.set_muted(muted);
     }
@@ -671,6 +673,8 @@ struct State {
     idle: bool,
     /// The phone's VoIP push token, and whether it's the sandbox's.
     push_token: Option<(String, bool)>,
+    /// Muted before the call was on: it starts muted.
+    start_muted: bool,
     /// While `Asking`: our request's id.
     join_request: Option<String>,
     /// Our invites into the call that are ringing: by invitee, the invite's
@@ -695,6 +699,7 @@ impl Default for State {
             media_pending: false,
             idle: false,
             push_token: None,
+            start_muted: false,
             join_request: None,
             outgoing_invites: HashMap::new(),
             incoming_invites: HashMap::new(),
@@ -740,6 +745,7 @@ impl State {
         if (self.call == CallState::Idle) != (next == CallState::Idle) {
             self.generation += 1;
             self.awaiting_tokens = false;
+            self.start_muted = false;
             self.media_pending = false;
             self.join_request = None;
             if let Some(timer) = self.timer.take() {
@@ -1190,7 +1196,12 @@ impl Inner {
                     room_name,
                     muted,
                 },
-                _ => return,
+                CallState::Idle => return,
+                // Not on yet: it starts that way.
+                _ => {
+                    state.start_muted = muted;
+                    return;
+                }
             };
             if let Some(active) = &state.active {
                 active.set_muted(muted);
@@ -1604,8 +1615,12 @@ impl Inner {
                 let outcome = {
                     let mut state = self.state.lock();
                     if state.generation == generation {
+                        let muted = state.start_muted;
+                        if muted {
+                            active.set_muted(true);
+                        }
                         state.active = Some(active);
-                        Ok(state.transition(target.joined(false)))
+                        Ok(state.transition(target.joined(muted)))
                     } else {
                         Err(active)
                     }

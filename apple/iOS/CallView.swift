@@ -70,22 +70,27 @@ struct CallView: View {
             }
         case .active(_, let muted), .inRoom(_, _, let muted):
             HStack(spacing: 32) {
-                RoundButton(systemImage: muted ? "mic.slash.fill" : "mic.fill",
-                            label: muted ? "Unmute" : "Mute",
-                            tint: muted ? .white : .gray,
-                            foreground: muted ? .black : .white) { model.setMuted(!muted) }
+                mute(muted)
                 speaker
                 RoundButton(systemImage: "phone.down.fill", label: "End", tint: .red) { model.hangUp() }
             }
         case .outgoing, .asking, .connecting, .joiningRoom:
-            // The speaker from the start, for the ringing too.
-            HStack(spacing: 60) {
+            // Mute and the speaker from the start: the call starts that way.
+            HStack(spacing: 32) {
+                mute(model.startMuted)
                 speaker
                 RoundButton(systemImage: "phone.down.fill", label: "Cancel", tint: .red) { model.hangUp() }
             }
         case .idle:
             EmptyView()
         }
+    }
+
+    private func mute(_ muted: Bool) -> some View {
+        RoundButton(systemImage: muted ? "mic.slash.fill" : "mic.fill",
+                    label: muted ? "Unmute" : "Mute",
+                    tint: muted ? .white : .gray,
+                    foreground: muted ? .black : .white) { model.setMuted(!muted) }
     }
 
     private var speaker: some View {

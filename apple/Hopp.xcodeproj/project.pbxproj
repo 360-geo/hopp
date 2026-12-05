@@ -28,6 +28,7 @@
 		5E44AF0D33FDAE8A554C2614 /* VideoToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CAD7BDFB55BC42C6DDE1A80F /* VideoToolbox.framework */; };
 		63AF69F8DD7B96B5B3AE07FB /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 23470E40A5327952E1301F0B /* QuartzCore.framework */; };
 		6E2354B42B7C2601B2B3CC7A /* HotKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = E67FCC4925E273197C660A0F /* HotKeys.swift */; };
+		70C5AB8AE27108E833D22CC0 /* MissedCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2264846F6D86C64AA5DFDAC4 /* MissedCall.swift */; };
 		7C95BDA75332120316290AB0 /* PanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F945F8F703503AF39540F7 /* PanelView.swift */; };
 		7EB6D6E275F0E441A3987810 /* MacModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 498AF9A465094311ACCA654B /* MacModel.swift */; };
 		7FA6049161715527C1B762F8 /* MacSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB7910367C37D3007BA2F9E2 /* MacSettings.swift */; };
@@ -60,6 +61,7 @@
 		E549509DAB76428D00979A20 /* ring1.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 8D80F29345A13BC552720289 /* ring1.mp3 */; };
 		E8F4E3D372C893BFB80E2F5C /* bubble-pop.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = D498B3DC00261588D17DB7AA /* bubble-pop.mp3 */; };
 		ECDCCECFDEEB95E96BF32923 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09FEB80E013C9DC20EF769B0 /* SettingsView.swift */; };
+		EFA63025C92E7683CBD4AF7C /* MissedCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2264846F6D86C64AA5DFDAC4 /* MissedCall.swift */; };
 		F6081B8A740DA4AF543BD0F5 /* EngineSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 326623C3CAF1E5F4C22374F8 /* EngineSupport.swift */; };
 		F6918899A2E21346A8437B3B /* CoreMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20F0D105A965DC769F3DC9E0 /* CoreMessage.swift */; };
 		F9B585F72BDB5009EB9176EA /* ring1.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 8D80F29345A13BC552720289 /* ring1.mp3 */; };
@@ -77,6 +79,7 @@
 		1BB821DF3B081341E28309EA /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
 		202D0141D9999895C23602A6 /* HoppMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoppMacApp.swift; sourceTree = "<group>"; };
 		20F0D105A965DC769F3DC9E0 /* CoreMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreMessage.swift; sourceTree = "<group>"; };
+		2264846F6D86C64AA5DFDAC4 /* MissedCall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MissedCall.swift; sourceTree = "<group>"; };
 		23470E40A5327952E1301F0B /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		243EEFB730F7B019C2C7B555 /* Updater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updater.swift; sourceTree = "<group>"; };
 		326623C3CAF1E5F4C22374F8 /* EngineSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineSupport.swift; sourceTree = "<group>"; };
@@ -221,6 +224,7 @@
 			children = (
 				326623C3CAF1E5F4C22374F8 /* EngineSupport.swift */,
 				FB890290E1F23C60111EB0B4 /* Keychain.swift */,
+				2264846F6D86C64AA5DFDAC4 /* MissedCall.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -452,6 +456,7 @@
 				4653860A33D7DD624A50DE75 /* EngineSupport.swift in Sources */,
 				D71EBB3E5AFE5C86DF6D65A9 /* HoppApp.swift in Sources */,
 				4823F27116F89D1529B9AB74 /* Keychain.swift in Sources */,
+				70C5AB8AE27108E833D22CC0 /* MissedCall.swift in Sources */,
 				929FD68A765EED3B29D9DB51 /* SignInView.swift in Sources */,
 				384538FB5770323B6C967E81 /* TeammatesView.swift in Sources */,
 				C9E8794C3403EFB6DDCE8DC6 /* VoIPPush.swift in Sources */,
@@ -472,6 +477,7 @@
 				1FD780D3CEF99487CADBA77D /* LoginItem.swift in Sources */,
 				7EB6D6E275F0E441A3987810 /* MacModel.swift in Sources */,
 				7FA6049161715527C1B762F8 /* MacSettings.swift in Sources */,
+				EFA63025C92E7683CBD4AF7C /* MissedCall.swift in Sources */,
 				DACAF1C0ACCD64685F015D0B /* Notifier.swift in Sources */,
 				7C95BDA75332120316290AB0 /* PanelView.swift in Sources */,
 				A1B35C2A97B343BA5E999990 /* Panels.swift in Sources */,
