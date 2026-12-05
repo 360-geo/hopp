@@ -18,6 +18,16 @@ struct TeammatesView: View {
                         }
                     }
                 }
+                if model.connected, let problem = PushProblem(model.pushState) {
+                    Section {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label(problem.title, systemImage: "iphone.slash")
+                                .foregroundStyle(.orange)
+                                .font(.subheadline.weight(.semibold))
+                            Text(problem.reason).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
                 if let call = model.callElsewhere, case .idle = model.callState {
                     Section {
                         HStack(spacing: 12) {
@@ -54,9 +64,15 @@ struct TeammatesView: View {
                         }
                     }
                 }
-                Section("Teammates") {
+                Section {
                     ForEach(model.teammates, id: \.id) { teammate in
                         TeammateRow(teammate: teammate)
+                    }
+                } header: {
+                    Text("Teammates")
+                } footer: {
+                    if model.connected {
+                        ReachabilityNote(state: model.pushState)
                     }
                 }
             }
@@ -76,6 +92,41 @@ struct TeammatesView: View {
                 }
             }
             .noticeAlert()
+        }
+    }
+}
+
+/// Why a call can't reach this iPhone while Hopp is closed, if it can't.
+private struct PushProblem {
+    let title: String
+    let reason: String
+
+    init?(_ state: PushState) {
+        switch state {
+        case .unsupported:
+            title = "Calls ring only while Hopp is open"
+            reason = "This Hopp server can't wake your iPhone: it has no APNs key."
+        case .failed(let reason):
+            title = "Calls can't reach this iPhone while Hopp is closed"
+            self.reason = "The server didn't take this iPhone's push token (\(reason)). Retrying…"
+        case .notRegistered, .registering, .registered:
+            return nil
+        }
+    }
+}
+
+/// Under the teammates: whether a call reaches this iPhone, Hopp closed or not.
+private struct ReachabilityNote: View {
+    let state: PushState
+
+    var body: some View {
+        switch state {
+        case .registered:
+            Label("Calls ring this iPhone, also with Hopp closed.", systemImage: "checkmark.circle.fill")
+        case .notRegistered, .registering:
+            Label("Setting up calls to this iPhone…", systemImage: "iphone.radiowaves.left.and.right")
+        case .unsupported, .failed:
+            EmptyView() // a warning at the top says it
         }
     }
 }

@@ -16,7 +16,9 @@ import (
 )
 
 // SavePushToken stores the iPhone app's VoIP push token, so an incoming
-// call wakes the phone.
+// call wakes the phone. It answers whether this server sends pushes at all
+// (it needs an APNs key): without them the phone rings only while the app is
+// open.
 func (h *AuthHandler) SavePushToken(c echo.Context) error {
 	user, isAuthenticated := h.getAuthenticatedUserFromJWT(c)
 	if !isAuthenticated {
@@ -38,7 +40,7 @@ func (h *AuthHandler) SavePushToken(c echo.Context) error {
 		c.Logger().Error("Failed to save push token: ", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to save push token")
 	}
-	return c.NoContent(http.StatusNoContent)
+	return c.JSON(http.StatusOK, map[string]bool{"enabled": h.Push != nil})
 }
 
 // DeletePushToken forgets one of the user's phones, which signed out.

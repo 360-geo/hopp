@@ -49,6 +49,8 @@ final class AppModel {
     }
     /// Muted while the call rings or connects: it starts that way.
     private(set) var startMuted = false
+    /// Whether a call reaches this iPhone while the app is closed.
+    private(set) var pushState: PushState = .notRegistered
     /// An incoming call just ended: missed (`callMissed` follows at once)
     /// or taken elsewhere, which the Phone app's recents show differently.
     private var incomingEnding = false
@@ -104,6 +106,7 @@ final class AppModel {
         }
         let engine = try HoppEngine(server: server, listener: listener)
         engine.setPushToken(token: voip.token, sandbox: Self.pushSandbox)
+        pushState = engine.pushState()
         self.engine = engine
         engineServer = server
         return engine
@@ -478,6 +481,8 @@ final class AppModel {
             notice = "Your session expired. Sign in again."
         case .serverError(let message):
             notice = message
+        case .pushStateChanged(let state):
+            pushState = state
         case .joinCall:
             break // only with external media, as on the Mac
         case .joinRequested(let requesterId, let requestId):

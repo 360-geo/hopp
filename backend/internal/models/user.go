@@ -163,12 +163,31 @@ func (u *UserProfile) GetRedisChannel() string {
 
 type UserWithActivity struct {
 	UserProfile
+	// Connected to the server from any device. With is_idle and on_phone,
+	// what the 1.3 desktop app and the 1.4 betas before beta.6 go by.
 	IsActive bool `json:"is_active"`
 	// Online, but their app reports no mouse or keyboard input for a while.
 	IsIdle bool `json:"is_idle"`
 	// Not connected, but a call rings their iPhone (a VoIP push).
 	OnPhone bool `json:"on_phone"`
+
+	// Whether they're at their computer: "active", "away" (their desktop
+	// app reports no input for a while) or "offline" (no desktop app
+	// connected). The iPhone app never counts.
+	Desktop string `json:"desktop"`
+	// Since when they're away, in Unix seconds; 0 unless away.
+	AwaySince int64 `json:"away_since,omitempty"`
+	// A call rings their iPhone: it's signed in there (a push wakes it), or
+	// the app is open.
+	Phone bool `json:"phone"`
 }
+
+// Values of UserWithActivity.Desktop.
+const (
+	DesktopActive  = "active"
+	DesktopAway    = "away"
+	DesktopOffline = "offline"
+)
 
 func (u *UserProfile) GetTeammates(db *gorm.DB) ([]UserWithActivity, error) {
 	if u.TeamID == nil {

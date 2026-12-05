@@ -10,7 +10,6 @@ import (
 	"hopp-backend/internal/livekitutil"
 	"hopp-backend/internal/models"
 	"hopp-backend/internal/notifications"
-	"hopp-backend/internal/redisutil"
 	"net/http"
 	"strconv"
 	"strings"
@@ -772,31 +771,19 @@ func (h *AuthHandler) Teammates(c echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
 
-	// Check Redis for active users
 	ctx := context.Background()
 	for i := range teammates {
-		// Check if user has an active Redis subscription
-		channelPattern := redisutil.GetUserChannel(teammates[i].ID)
-		channels, err := h.Redis.PubSubChannels(ctx, channelPattern).Result()
-		if err != nil {
-			c.Logger().Error("Error checking Redis channels:", err)
-			continue
-		}
-		teammates[i].IsActive = len(channels) > 0
-		if !teammates[i].IsActive && len(h.Config.APNs.Key) > 0 {
+		// A phone that a push wakes, if the server can send pushes.
+		pushed := false
+		if h.Push != nil {
 			phones, err := models.GetPushTokens(h.DB, teammates[i].ID)
 			if err != nil {
 				c.Logger().Error("Error checking push tokens:", err)
 			}
-			teammates[i].OnPhone = len(phones) > 0
+			pushed = len(phones) > 0
 		}
-		if teammates[i].IsActive {
-			idle, err := isIdle(ctx, h.Redis, teammates[i].ID)
-			if err != nil {
-				c.Logger().Error("Error checking idle status:", err)
-				continue
-			}
-			teammates[i].IsIdle = idle
+		if err := fillActivity(ctx, h.Redis, &teammates[i], pushed); err != nil {
+			c.Logger().Error("Error checking a teammate's activity:", err)
 		}
 	}
 

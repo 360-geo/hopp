@@ -47,6 +47,17 @@ components:
         on_phone:
           type: boolean
           description: Not connected, but a call rings the user's iPhone (a VoIP push)
+        desktop:
+          type: string
+          enum: [active, away, offline]
+          description: Whether the user is at their computer, by their desktop app; the iPhone app never counts
+        away_since:
+          type: integer
+          format: int64
+          description: Since when the user is away, in Unix seconds; only while away
+        phone:
+          type: boolean
+          description: A call rings the user's iPhone, the app open or not
         team_id:
           type: integer
           format: uint
@@ -1068,8 +1079,16 @@ paths:
                   type: boolean
                   description: A development build's token, for APNs' sandbox
       responses:
-        "204":
+        "200":
           description: Token stored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled:
+                    type: boolean
+                    description: Whether this server sends pushes (it has an APNs key); without them the phone rings only while the app is open
         "400":
           description: Not a device token
           content:

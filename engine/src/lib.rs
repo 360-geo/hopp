@@ -147,6 +147,25 @@ pub enum InviteOutcome {
     Cancelled,
 }
 
+/// Whether a call reaches this iPhone while the app is closed: the server
+/// has its push token.
+#[derive(Debug, Clone, PartialEq, Eq, Default, uniffi::Enum)]
+pub enum PushState {
+    /// Signed out, or iOS hasn't handed us a push token (yet).
+    #[default]
+    NotRegistered,
+    /// Giving the server the token.
+    Registering,
+    /// A call wakes this phone, the app open or not.
+    Registered,
+    /// The server can't send pushes (it has no APNs key): calls ring only
+    /// while the app is open.
+    Unsupported,
+    /// The server didn't take the token. Tried again a few times, and on
+    /// every new connection.
+    Failed { reason: String },
+}
+
 #[derive(Debug, Clone, uniffi::Enum)]
 pub enum EngineEvent {
     /// The connection to the server came up, dropped or can't be made.
@@ -203,6 +222,10 @@ pub enum EngineEvent {
     },
     /// The server refused the token: sign in again.
     SessionExpired,
+    /// Whether the server can wake this phone for a call changed.
+    PushStateChanged {
+        state: PushState,
+    },
     /// With external media: join the call now, with these. Report back with
     /// `media_joined` or `media_failed`. The call is `Connecting` meanwhile.
     JoinCall {
@@ -338,6 +361,12 @@ impl HoppEngine {
         self.inner.set_push_token(token, sandbox);
     }
 
+    /// Whether a call reaches this phone while the app is closed; changes
+    /// come as `PushStateChanged`.
+    pub fn push_state(&self) -> PushState {
+        self.inner.state.lock().push_state.clone()
+    }
+
     pub async fn profile(&self) -> Result<Profile, EngineError> {
         let api = self.inner.api.clone();
         let result = self.inner.run(async move { api.profile().await }).await;
@@ -369,10 +398,11 @@ impl HoppEngine {
         self.inner.check_session(result)
     }
 
-    /// Tells the team we're away from the computer (or back). Kept, and
-    /// told again whenever the connection comes back.
-    pub fn set_idle(&self, idle: bool) {
-        self.inner.set_idle(idle);
+    /// Tells the team we're away from the computer (or back), and for how
+    /// long there's been no input. Kept, and told again whenever the
+    /// connection comes back.
+    pub fn set_idle(&self, idle: bool, idle_seconds: u64) {
+        self.inner.set_idle(idle, idle_seconds);
     }
 
     /// Our call on another device (the desktop app, say), which this one can
@@ -669,10 +699,12 @@ struct State {
     awaiting_tokens: bool,
     /// With external media: the app is joining the call.
     media_pending: bool,
-    /// Away from the computer, as the app said last.
-    idle: bool,
+    /// Away from the computer, as the app said last: since when, in Unix
+    /// seconds.
+    idle_since: Option<i64>,
     /// The phone's VoIP push token, and whether it's the sandbox's.
     push_token: Option<(String, bool)>,
+    push_state: PushState,
     /// Muted before the call was on: it starts muted.
     start_muted: bool,
     /// While `Asking`: our request's id.
@@ -697,8 +729,9 @@ impl Default for State {
             timer: None,
             awaiting_tokens: false,
             media_pending: false,
-            idle: false,
+            idle_since: None,
             push_token: None,
+            push_state: PushState::NotRegistered,
             start_muted: false,
             join_request: None,
             outgoing_invites: HashMap::new(),
@@ -841,6 +874,8 @@ impl Inner {
         if self.api.token() == token {
             return;
         }
+        // Registered again once the new session's connection comes up.
+        self.set_push_state(PushState::NotRegistered);
         self.end_call_locally(true);
         // The phone no longer rings for the one signing out.
         if let (Some(session), Some((push_token, _))) =
@@ -886,7 +921,10 @@ impl Inner {
         }
     }
 
-    fn set_push_token(&self, token: Option<String>, sandbox: bool) {
+    fn set_push_token(self: &Arc<Self>, token: Option<String>, sandbox: bool) {
+        if token.is_none() {
+            self.set_push_state(PushState::NotRegistered);
+        }
         let old = {
             let mut state = self.state.lock();
             let new = token.map(|token| (token, sandbox));
@@ -917,17 +955,59 @@ impl Inner {
 
     /// Gives the server the phone's push token, if there is one. Again on
     /// every connection: cheap, and a server updated since hears of it too.
-    fn register_push_token(&self) {
+    /// A failure is tried again a few times.
+    fn register_push_token(self: &Arc<Self>) {
         let Some((token, sandbox)) = self.state.lock().push_token.clone() else {
             return;
         };
+        if self.state.lock().push_state != PushState::Registered {
+            self.set_push_state(PushState::Registering);
+        }
+        let engine = Arc::downgrade(self);
         let api = self.api.clone();
         self.runtime.spawn(async move {
-            match api.save_push_token(&token, sandbox).await {
-                Ok(()) => log::info!("engine: push token registered"),
-                Err(e) => log::warn!("engine: registering the push token failed: {e}"),
+            for attempt in 1..=3u64 {
+                let result = api.save_push_token(&token, sandbox).await;
+                let Some(engine) = engine.upgrade() else {
+                    return;
+                };
+                // Signed out, or a new token meanwhile: not this one's to say.
+                let current = engine.state.lock().push_token.clone();
+                if api.token().is_none() || current.map(|(t, _)| t) != Some(token.clone()) {
+                    return;
+                }
+                let state = match result {
+                    Ok(true) => PushState::Registered,
+                    Ok(false) => PushState::Unsupported,
+                    Err(EngineError::SessionExpired | EngineError::NotSignedIn) => return,
+                    Err(e) => {
+                        log::warn!("engine: registering the push token failed: {e}");
+                        PushState::Failed {
+                            reason: e.to_string(),
+                        }
+                    }
+                };
+                let failed = matches!(state, PushState::Failed { .. });
+                engine.set_push_state(state);
+                if !failed {
+                    log::info!("engine: push token registered");
+                    return;
+                }
+                drop(engine);
+                tokio::time::sleep(Duration::from_secs(20 * attempt)).await;
             }
         });
+    }
+
+    fn set_push_state(&self, push_state: PushState) {
+        {
+            let mut state = self.state.lock();
+            if state.push_state == push_state {
+                return;
+            }
+            state.push_state = push_state.clone();
+        }
+        self.emit([EngineEvent::PushStateChanged { state: push_state }]);
     }
 
     /// Starts a new connection, replacing the one there is.
@@ -963,7 +1043,7 @@ impl Inner {
         self.emit([event]);
     }
 
-    pub(crate) fn on_connection_changed(&self, id: u64, connection: ConnectionState) {
+    pub(crate) fn on_connection_changed(self: &Arc<Self>, id: u64, connection: ConnectionState) {
         let events = {
             let mut state = self.state.lock();
             if state.signaling.as_ref().map(|s| s.id) != Some(id) {
@@ -972,8 +1052,9 @@ impl Inner {
             let was_connected = state.connection == ConnectionState::Connected;
             state.connection = connection.clone();
             let came_up = !was_connected && state.connection == ConnectionState::Connected;
-            if came_up && state.idle {
-                state.send(ClientMessage::IdleStatus { idle: true });
+            if came_up && state.idle_since.is_some() {
+                let since = state.idle_since;
+                state.send(ClientMessage::IdleStatus { idle: true, since });
             }
             if came_up && state.push_token.is_some() {
                 drop(state);
@@ -1178,13 +1259,19 @@ impl Inner {
         }
     }
 
-    fn set_idle(&self, idle: bool) {
+    fn set_idle(&self, idle: bool, idle_seconds: u64) {
         let mut state = self.state.lock();
-        if state.idle == idle {
+        if state.idle_since.is_some() == idle {
             return;
         }
-        state.idle = idle;
-        state.send(ClientMessage::IdleStatus { idle });
+        state.idle_since = idle.then(|| {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            now.saturating_sub(idle_seconds) as i64
+        });
+        let since = state.idle_since;
+        state.send(ClientMessage::IdleStatus { idle, since });
     }
 
     fn set_muted(&self, muted: bool) {
@@ -2159,6 +2246,43 @@ mod tests {
         finished
             .recv_timeout(Duration::from_secs(2))
             .expect("set_push_token hung");
+    }
+
+    #[test]
+    fn says_whether_the_server_can_wake_the_phone() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut request = [0u8; 2048];
+                let n = stream.read(&mut request).unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..n]);
+                // A server without an APNs key.
+                let reply = if request.starts_with("PUT /api/auth/push-token") {
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 17\r\nconnection: close\r\n\r\n{\"enabled\":false}"
+                } else {
+                    "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                };
+                let _ = stream.write_all(reply.as_bytes());
+            }
+        });
+
+        let (engine, rx) = signed_in_engine(&format!("http://127.0.0.1:{port}"));
+        assert_eq!(engine.push_state(), PushState::NotRegistered);
+        engine.set_push_token(Some("ab".repeat(32)), false);
+        wait_for(&rx, Duration::from_secs(2), |e| {
+            matches!(
+                e,
+                EngineEvent::PushStateChanged {
+                    state: PushState::Unsupported
+                }
+            )
+        });
+        assert_eq!(engine.push_state(), PushState::Unsupported);
+
+        // iOS took the token back.
+        engine.set_push_token(None, false);
+        assert_eq!(engine.push_state(), PushState::NotRegistered);
     }
 
     #[test]

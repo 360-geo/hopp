@@ -152,7 +152,8 @@ final class MacModel {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let inCall = if case .idle = self.callState { false } else { true }
-                self.engine?.setIdle(idle: !inCall && IdleClock.secondsSinceInput > IdleClock.limit)
+                let quiet = IdleClock.secondsSinceInput
+                self.engine?.setIdle(idle: !inCall && quiet > IdleClock.limit, idleSeconds: UInt64(max(0, quiet)))
             }
         }
     }
@@ -597,6 +598,8 @@ final class MacModel {
             notice = "Your session expired. Sign in again."
         case .serverError(let message):
             notice = message
+        case .pushStateChanged:
+            break // only the iPhone app has a push token
         case .joinCall(let livekitURL, let audioToken, let videoToken):
             join(livekitURL: livekitURL, audioToken: audioToken, videoToken: videoToken)
         case .joinRequested(let requesterId, let requestId):

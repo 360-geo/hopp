@@ -183,6 +183,9 @@ type IdleStatusMessage struct {
 	Type    MessageType `json:"type"`
 	Payload struct {
 		Idle bool `json:"idle"`
+		// When input stopped, in Unix seconds; the desktop app reports idle
+		// only minutes later. Absent from older apps: then it's now.
+		Since int64 `json:"since,omitempty"`
 	} `json:"payload"`
 }
 

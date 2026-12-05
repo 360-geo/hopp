@@ -18,9 +18,9 @@ extension Teammate {
 
     var isInCall: Bool { !callPeerIds.isEmpty || callRoom != nil }
 
-    /// "In a call with Jan", "In Watercooler with you & Kees", "Away".
+    /// "In a call with Jan", "In Watercooler with you & Kees", "Away · 12 min".
     /// `me` is our own user id; `others` looks teammates up by id.
-    func status(connected: Bool, me: String?, others: [Teammate]) -> String {
+    func status(connected: Bool, me: String?, others: [Teammate], now: Date = .now) -> String {
         if !connected { return "Unknown" }
         if isInCall {
             let names = callPeerIds.compactMap { id -> String? in
@@ -29,18 +29,43 @@ extension Teammate {
             let with = names.isEmpty ? "" : " with \(names.formatted(.list(type: .and)))"
             return (callRoom.map { "In \($0)" } ?? "In a call") + with
         }
-        if !isActive { return onPhone ? "On iPhone" : "Offline" }
-        return isIdle ? "Away" : "Online"
+        switch presence {
+        case .online: return "Online"
+        case .away: return awayFor(now).map { "Away · \($0)" } ?? "Away"
+        case .mobile: return "Mobile"
+        case .offline: return "Offline"
+        }
     }
 
-    /// A call reaches them: they're online, or their iPhone rings.
-    var isCallable: Bool { isActive || onPhone }
+    /// How long they've been away: "12 min", "3 h", "2 d".
+    private func awayFor(_ now: Date) -> String? {
+        guard let awaySince else { return nil }
+        let minutes = max(0, Int(now.timeIntervalSince1970) - Int(awaySince)) / 60
+        if minutes < 60 { return "\(max(minutes, 1)) min" }
+        if minutes < 24 * 60 { return "\(minutes / 60) h" }
+        return "\(minutes / (24 * 60)) d"
+    }
+
+    /// A call reaches them: on their computer, or on their iPhone.
+    var isCallable: Bool { presence != .offline }
+
+    /// At their computer, idle or not.
+    var isAtDesk: Bool { presence == .online || presence == .away }
 }
 
 extension [Teammate] {
-    /// In a call first, then online, then offline; by first name within each.
+    /// In a call first, then online, away, on their iPhone, offline; by
+    /// first name within each.
     func sortedForList() -> [Teammate] {
-        func rank(_ t: Teammate) -> Int { t.isInCall ? 0 : t.isActive ? 1 : t.onPhone ? 2 : 3 }
+        func rank(_ t: Teammate) -> Int {
+            if t.isInCall { return 0 }
+            switch t.presence {
+            case .online: return 1
+            case .away: return 2
+            case .mobile: return 3
+            case .offline: return 4
+            }
+        }
         return sorted { a, b in
             if rank(a) != rank(b) { return rank(a) < rank(b) }
             return a.firstName.localizedCaseInsensitiveCompare(b.firstName) == .orderedAscending
@@ -178,8 +203,9 @@ struct Avatar: View {
     }
 }
 
-/// The mark on a teammate's avatar: a phone while they're in a call, else a
-/// dot, green online, yellow away, gray offline. Nothing while we don't know.
+/// The mark on a teammate's avatar: a phone while they're in a call, an
+/// iPhone while only that reaches them, else a dot: green online, yellow
+/// away, gray offline. Nothing while we don't know.
 struct PresenceBadge: View {
     let teammate: Teammate
     let connected: Bool
@@ -195,11 +221,27 @@ struct PresenceBadge: View {
                 .frame(width: size + 4, height: size + 4)
                 .background(Circle().fill(.red))
                 .overlay(Circle().stroke(.background, lineWidth: 2))
+        } else if teammate.presence == .mobile {
+            Image(systemName: "iphone")
+                .font(.system(size: size * 0.65, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: size + 4, height: size + 4)
+                .background(Circle().fill(.blue))
+                .overlay(Circle().stroke(.background, lineWidth: 2))
         } else {
             Circle()
-                .fill(teammate.isActive ? (teammate.isIdle ? .yellow : .green) : teammate.onPhone ? .blue : .gray)
+                .fill(dot)
                 .frame(width: size, height: size)
                 .overlay(Circle().stroke(.background, lineWidth: 2))
+        }
+    }
+
+    private var dot: Color {
+        switch teammate.presence {
+        case .online: .green
+        case .away: .yellow
+        case .mobile: .blue
+        case .offline: .gray
         }
     }
 }

@@ -22,29 +22,100 @@ pub struct Profile {
     pub avatar_url: String,
 }
 
+/// The device this engine runs on, as the server is told on connecting: an
+/// iPhone app's connection doesn't put its user at their computer.
+const DEVICE: &str = if cfg!(target_os = "ios") {
+    "iphone"
+} else {
+    "mac"
+};
+
+/// Where a teammate is, as far as a call goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, uniffi::Enum)]
+pub enum Presence {
+    /// At their computer.
+    Online,
+    /// Their computer's on, but they haven't touched it for a while. A call
+    /// still rings it, and their iPhone.
+    Away,
+    /// Not at their computer, but signed in on their iPhone: a call rings it,
+    /// the app open or not.
+    Mobile,
+    /// Nowhere a call reaches.
+    #[default]
+    Offline,
+}
+
 /// Someone on the user's team.
 #[derive(Debug, Clone, Deserialize, uniffi::Record)]
+#[serde(from = "TeammateWire")]
 pub struct Teammate {
     pub id: String,
     pub first_name: String,
     pub last_name: String,
-    #[serde(default)]
     pub avatar_url: String,
-    /// Connected to Hopp right now, so callable.
-    #[serde(default)]
+    pub presence: Presence,
+    /// While `Away`: since when, in Unix seconds, if known.
+    pub away_since: Option<i64>,
+    /// Connected to the server from any device: an invite into a call
+    /// reaches them (it doesn't wake a phone).
     pub is_active: bool,
-    /// Connected, but away from the keyboard for a while.
-    #[serde(default)]
-    pub is_idle: bool,
-    /// Not connected, but calling them rings their iPhone (a VoIP push).
-    #[serde(default)]
-    pub on_phone: bool,
     /// In a call: the others in it, by user id (us among them, if it's ours).
-    #[serde(skip)]
     pub call_peer_ids: Vec<String>,
     /// In a call in one of the team's rooms: its name.
-    #[serde(skip)]
     pub call_room: Option<String>,
+}
+
+/// A teammate as the server sends them.
+#[derive(Deserialize)]
+struct TeammateWire {
+    id: String,
+    first_name: String,
+    last_name: String,
+    #[serde(default)]
+    avatar_url: Option<String>,
+    #[serde(default)]
+    is_active: bool,
+    #[serde(default)]
+    is_idle: bool,
+    #[serde(default)]
+    on_phone: bool,
+    /// "active", "away" or "offline"; absent from servers before 1.4.0-beta.6.
+    #[serde(default)]
+    desktop: Option<String>,
+    #[serde(default)]
+    away_since: Option<i64>,
+    #[serde(default)]
+    phone: bool,
+}
+
+impl From<TeammateWire> for Teammate {
+    fn from(wire: TeammateWire) -> Self {
+        let presence = match wire.desktop.as_deref() {
+            Some("active") => Presence::Online,
+            Some("away") => Presence::Away,
+            Some(_) if wire.phone => Presence::Mobile,
+            Some(_) => Presence::Offline,
+            // An older server: any connection counted as being online.
+            None if wire.is_active && wire.is_idle => Presence::Away,
+            None if wire.is_active => Presence::Online,
+            None if wire.on_phone => Presence::Mobile,
+            None => Presence::Offline,
+        };
+        Self {
+            id: wire.id,
+            first_name: wire.first_name,
+            last_name: wire.last_name,
+            avatar_url: wire.avatar_url.unwrap_or_default(),
+            presence,
+            away_since: wire
+                .away_since
+                .filter(|&since| presence == Presence::Away && since > 0),
+            is_active: wire.is_active,
+            call_peer_ids: Vec::new(),
+            call_room: None,
+        }
+    }
 }
 
 /// Someone's call, as the server sees it: who else is in it.
@@ -157,7 +228,9 @@ impl Api {
         let scheme = if url.scheme() == "http" { "ws" } else { "wss" };
         url.set_scheme(scheme)
             .expect("ws and wss are valid schemes");
-        url.query_pairs_mut().append_pair("token", token);
+        url.query_pairs_mut()
+            .append_pair("token", token)
+            .append_pair("device", DEVICE);
         url
     }
 
@@ -252,25 +325,35 @@ impl Api {
     }
 
     /// Registers the iPhone's VoIP push token, so an incoming call wakes it.
+    /// Whether the server sends pushes at all: it needs an APNs key.
     pub(crate) async fn save_push_token(
         &self,
         token: &str,
         sandbox: bool,
-    ) -> Result<(), EngineError> {
+    ) -> Result<bool, EngineError> {
         let url = self
             .inner
             .base
             .join("api/auth/push-token")
             .expect("static path");
         let session = self.token().ok_or(EngineError::NotSignedIn)?;
-        self.request_as(
-            &session,
-            Method::PUT,
-            url,
-            Some(serde_json::json!({ "token": token, "sandbox": sandbox })),
-        )
-        .await
-        .map(drop)
+        let response = self
+            .request_as(
+                &session,
+                Method::PUT,
+                url,
+                Some(serde_json::json!({ "token": token, "sandbox": sandbox })),
+            )
+            .await?;
+        #[derive(Deserialize)]
+        struct Answer {
+            enabled: bool,
+        }
+        // Servers before 1.4.0-beta.6 answer with nothing, and push.
+        Ok(response
+            .json::<Answer>()
+            .await
+            .map_or(true, |answer| answer.enabled))
     }
 
     /// Takes the phone's push token back from the server, as `session`: on
@@ -427,7 +510,53 @@ mod tests {
         );
         assert_eq!(
             api.websocket_url("a b").as_str(),
-            "wss://hopp.example.com/api/auth/websocket?token=a+b"
+            "wss://hopp.example.com/api/auth/websocket?token=a+b&device=mac"
+        );
+    }
+
+    #[test]
+    fn tells_the_desk_from_the_phone() {
+        let parse = |json: serde_json::Value| -> Teammate { serde_json::from_value(json).unwrap() };
+        let base = |extra: serde_json::Value| {
+            let mut teammate = serde_json::json!({
+                "id": "usr_1", "first_name": "Joost", "last_name": "", "avatar_url": null,
+            });
+            teammate
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            teammate
+        };
+
+        // A server that tells the desk from the phone.
+        let joost = parse(base(serde_json::json!({
+            "is_active": true, "desktop": "offline", "phone": true,
+        })));
+        assert_eq!(joost.presence, Presence::Mobile, "the iPhone app open");
+        assert!(joost.is_active);
+        let joost = parse(base(serde_json::json!({
+            "is_active": true, "desktop": "away", "away_since": 1_700_000_000, "phone": true,
+        })));
+        assert_eq!(joost.presence, Presence::Away);
+        assert_eq!(joost.away_since, Some(1_700_000_000));
+        let joost = parse(base(serde_json::json!({ "desktop": "offline" })));
+        assert_eq!(joost.presence, Presence::Offline);
+        let joost = parse(base(serde_json::json!({
+            "is_active": true, "desktop": "active", "away_since": 1_700_000_000,
+        })));
+        assert_eq!(joost.presence, Presence::Online);
+        assert_eq!(joost.away_since, None);
+
+        // An older one.
+        let joost = parse(base(
+            serde_json::json!({ "is_active": true, "is_idle": true }),
+        ));
+        assert_eq!(joost.presence, Presence::Away);
+        let joost = parse(base(serde_json::json!({ "on_phone": true })));
+        assert_eq!(joost.presence, Presence::Mobile);
+        assert_eq!(
+            parse(base(serde_json::json!({}))).presence,
+            Presence::Offline
         );
     }
 
@@ -436,7 +565,7 @@ mod tests {
         let api = Api::new("http://localhost:1926/").unwrap();
         assert_eq!(
             api.websocket_url("t").as_str(),
-            "ws://localhost:1926/api/auth/websocket?token=t"
+            "ws://localhost:1926/api/auth/websocket?token=t&device=mac"
         );
         assert!(Api::new("").is_err());
         assert!(Api::new("ftp://example.com").is_err());

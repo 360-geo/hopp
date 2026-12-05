@@ -203,9 +203,10 @@ pub(crate) enum ClientMessage {
         room: String,
         in_call: bool,
     },
-    /// Away from the computer, or back.
+    /// Away from the computer (since when, in Unix seconds), or back.
     IdleStatus {
         idle: bool,
+        since: Option<i64>,
     },
     /// Asks to join the call `target_id` is in.
     JoinRequest {
@@ -257,7 +258,10 @@ impl ClientMessage {
             Self::PresenceAck { room, in_call } => {
                 ("presence_ack", json!({ "room": room, "in_call": in_call }))
             }
-            Self::IdleStatus { idle } => ("idle_status", json!({ "idle": idle })),
+            Self::IdleStatus { idle, since } => match since {
+                Some(since) => ("idle_status", json!({ "idle": idle, "since": since })),
+                None => ("idle_status", json!({ "idle": idle })),
+            },
             Self::JoinRequest {
                 target_id,
                 request_id,
@@ -496,11 +500,29 @@ mod tests {
             value,
             json!({"type": "call_end", "payload": {"participant_id": "usr_2"}})
         );
-        let idle: Value =
-            serde_json::from_str(&ClientMessage::IdleStatus { idle: true }.to_json()).unwrap();
+        let idle: Value = serde_json::from_str(
+            &ClientMessage::IdleStatus {
+                idle: true,
+                since: None,
+            }
+            .to_json(),
+        )
+        .unwrap();
         assert_eq!(
             idle,
             json!({"type": "idle_status", "payload": {"idle": true}})
+        );
+        let idle: Value = serde_json::from_str(
+            &ClientMessage::IdleStatus {
+                idle: true,
+                since: Some(1_700_000_000),
+            }
+            .to_json(),
+        )
+        .unwrap();
+        assert_eq!(
+            idle,
+            json!({"type": "idle_status", "payload": {"idle": true, "since": 1_700_000_000}})
         );
     }
 }

@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"hopp-backend/internal/models"
+	"hopp-backend/internal/redisutil"
+
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 )
@@ -36,24 +39,90 @@ func TestIdleStatusIsSetAndCleared(t *testing.T) {
 	t.Cleanup(func() { rdb.Close() })
 	ctx := context.Background()
 
-	idle, err := isIdle(ctx, rdb, "user")
+	_, idle, err := idleSince(ctx, rdb, "user")
 	if err != nil || idle {
 		t.Fatalf("a new user is idle: %v, %v", idle, err)
 	}
-	if err := setIdleStatus(rdb, "user", true); err != nil {
+	since := time.Now().Add(-7 * time.Minute).Unix()
+	if err := setIdleStatus(rdb, "user", true, since); err != nil {
 		t.Fatal(err)
 	}
-	if idle, _ := isIdle(ctx, rdb, "user"); !idle {
-		t.Fatal("idle status was not stored")
+	if got, idle, _ := idleSince(ctx, rdb, "user"); !idle || got != since {
+		t.Fatalf("idle since %d was stored as %v, %d", since, idle, got)
 	}
-	if idle, _ := isIdle(ctx, rdb, "teammate"); idle {
+	if _, idle, _ := idleSince(ctx, rdb, "teammate"); idle {
 		t.Fatal("idle status leaked to another user")
 	}
-	if err := setIdleStatus(rdb, "user", false); err != nil {
+	if err := setIdleStatus(rdb, "user", false, 0); err != nil {
 		t.Fatal(err)
 	}
-	if idle, _ := isIdle(ctx, rdb, "user"); idle {
+	if _, idle, _ := idleSince(ctx, rdb, "user"); idle {
 		t.Fatal("idle status was not cleared")
+	}
+
+	// From apps that don't say since when: now.
+	if err := setIdleStatus(rdb, "user", true, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := idleSince(ctx, rdb, "user"); time.Now().Unix()-got > 5 {
+		t.Fatalf("idle without a time is since %d, not now", got)
+	}
+	// What older servers stored.
+	rdb.Set(ctx, "presence:idle:old", "1", 0)
+	if got, idle, _ := idleSince(ctx, rdb, "old"); !idle || got != 0 {
+		t.Fatalf("an old idle flag reads as %v since %d", idle, got)
+	}
+}
+
+func TestActivityTellsTheDeskFromThePhone(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { rdb.Close() })
+	ctx := context.Background()
+
+	activity := func(pushed bool) models.UserWithActivity {
+		t.Helper()
+		teammate := models.UserWithActivity{UserProfile: models.UserProfile{ID: "user"}}
+		if err := fillActivity(ctx, rdb, &teammate, pushed); err != nil {
+			t.Fatal(err)
+		}
+		return teammate
+	}
+	listen := func(channels ...string) *redis.PubSub {
+		t.Helper()
+		sub := rdb.Subscribe(ctx, channels...)
+		if _, err := sub.Receive(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return sub
+	}
+
+	if got := activity(false); got.IsActive || got.Phone || got.Desktop != models.DesktopOffline {
+		t.Fatalf("nothing connected: %+v", got)
+	}
+	// Signed in on an iPhone, app closed: reachable, not at their desk.
+	if got := activity(true); got.IsActive || !got.OnPhone || !got.Phone || got.Desktop != models.DesktopOffline {
+		t.Fatalf("only a pushed phone: %+v", got)
+	}
+
+	// The iPhone app open: connected, still not at their desk.
+	phone := listen(redisutil.GetUserChannel("user"), redisutil.GetUserPhoneChannel("user"))
+	if got := activity(false); !got.IsActive || !got.Phone || got.Desktop != models.DesktopOffline {
+		t.Fatalf("the iPhone app open: %+v", got)
+	}
+	phone.Close()
+
+	desktop := listen(redisutil.GetUserChannel("user"), redisutil.GetUserDesktopChannel("user"))
+	t.Cleanup(func() { desktop.Close() })
+	if got := activity(true); !got.IsActive || got.OnPhone || !got.Phone || got.Desktop != models.DesktopActive {
+		t.Fatalf("at their desk: %+v", got)
+	}
+	since := time.Now().Add(-10 * time.Minute).Unix()
+	if err := setIdleStatus(rdb, "user", true, since); err != nil {
+		t.Fatal(err)
+	}
+	if got := activity(false); !got.IsIdle || got.Desktop != models.DesktopAway || got.AwaySince != since {
+		t.Fatalf("away from their desk: %+v", got)
 	}
 }
 

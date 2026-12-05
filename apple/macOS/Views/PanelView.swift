@@ -561,7 +561,8 @@ private struct TeammateList: View {
         return all.filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
 
-    private var online: Int { model.teammates.filter(\.isActive).count }
+    /// At their computer.
+    private var online: Int { model.teammates.filter(\.isAtDesk).count }
 
     var body: some View {
         SectionHeader(title: "Teammates") {

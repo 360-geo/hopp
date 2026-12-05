@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hopp-backend/internal/common"
 	"hopp-backend/internal/livekitutil"
@@ -11,6 +12,7 @@ import (
 	"hopp-backend/internal/notifications"
 	"hopp-backend/internal/redisutil"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -81,15 +83,28 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 		ctx, cancel := context.WithCancel(c.Request().Context())
 		defer cancel()
 
-		// Subscribe to Redis channel for user updates
-		pubsub := server.Redis.Subscribe(ctx, user.GetRedisChannel())
+		// The iPhone app says it's one; anything else (the 1.3 desktop app
+		// among them) is at the user's computer.
+		iPhone := c.QueryParam("device") == "iphone"
+		deviceChannel := redisutil.GetUserDesktopChannel(user.ID)
+		if iPhone {
+			deviceChannel = redisutil.GetUserPhoneChannel(user.ID)
+		}
+
+		// Subscribe to Redis channel for user updates, and to the one that
+		// tells teammates which device of theirs is connected.
+		pubsub := server.Redis.Subscribe(ctx, user.GetRedisChannel(), deviceChannel)
 		defer func() {
 			pubsub.Close()
 			cancel()
-			// Idle only means something while connected; the app reports it again on reconnect.
-			if err := server.Redis.Del(context.Background(), redisutil.GetUserIdleKey(user.ID)).Err(); err != nil {
-				c.Logger().Errorf("Error clearing idle status: %v", err)
+			if !iPhone {
+				// Idle only means something while connected; the app reports it again on reconnect.
+				if err := server.Redis.Del(context.Background(), redisutil.GetUserIdleKey(user.ID)).Err(); err != nil {
+					c.Logger().Errorf("Error clearing idle status: %v", err)
+				}
 			}
+			// Teammates see them go now, not at their next poll.
+			broadcastPresenceChanged(c, server, user.ID)
 		}()
 
 		// Successful connection message
@@ -194,9 +209,15 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 						return
 					}
 				case parsedMessage.IdleStatus != nil:
-					if err := setIdleStatus(server.Redis, user.ID, parsedMessage.IdleStatus.Payload.Idle); err != nil {
+					// Away from the computer: the iPhone app has no say.
+					if iPhone {
+						continue
+					}
+					payload := parsedMessage.IdleStatus.Payload
+					if err := setIdleStatus(server.Redis, user.ID, payload.Idle, payload.Since); err != nil {
 						c.Logger().Errorf("Error setting idle status for user %s: %v", user.ID, err)
 					}
+					broadcastPresenceChanged(c, server, user.ID)
 				case parsedMessage.TeammateOnlineMessage != nil:
 					// Handle user online message
 					c.Logger().Info("Received user online message ", parsedMessage.TeammateOnlineMessage.Payload.TeammateID, " ", user.ID)
@@ -1026,18 +1047,76 @@ func endJoinRequest(ctx echo.Context, s *common.ServerState, roomName, requester
 	}
 }
 
-// setIdleStatus records whether the user's app reports them as idle. Teammates
-// see it on their next teammates poll; it's cleared when the connection closes.
-func setIdleStatus(rdb *redis.Client, userID string, idle bool) error {
+// setIdleStatus records whether the user's desktop app reports them as idle,
+// and since when (Unix seconds; 0 for now). Teammates see it on their next
+// teammates poll; it's cleared when the desktop app disconnects.
+func setIdleStatus(rdb *redis.Client, userID string, idle bool, since int64) error {
 	key := redisutil.GetUserIdleKey(userID)
-	if idle {
-		return rdb.Set(context.Background(), key, "1", 0).Err()
+	if !idle {
+		return rdb.Del(context.Background(), key).Err()
 	}
-	return rdb.Del(context.Background(), key).Err()
+	if since <= 0 || since > time.Now().Unix() {
+		since = time.Now().Unix()
+	}
+	return rdb.Set(context.Background(), key, strconv.FormatInt(since, 10), 0).Err()
 }
 
-// isIdle reports whether the user's app last said they were idle.
-func isIdle(ctx context.Context, rdb *redis.Client, userID string) (bool, error) {
-	count, err := rdb.Exists(ctx, redisutil.GetUserIdleKey(userID)).Result()
-	return count > 0, err
+// idleSince reports whether the user's desktop app last said they were idle,
+// and since when (Unix seconds; 0 if unknown).
+func idleSince(ctx context.Context, rdb *redis.Client, userID string) (int64, bool, error) {
+	value, err := rdb.Get(ctx, redisutil.GetUserIdleKey(userID)).Result()
+	if errors.Is(err, redis.Nil) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	// Older servers stored "1".
+	since, _ := strconv.ParseInt(value, 10, 64)
+	if since < 1_000_000_000 {
+		since = 0
+	}
+	return since, true, nil
+}
+
+// fillActivity sets what a teammate is up to: connected at all (is_active,
+// for older apps), at their computer (desktop), and whether a call reaches
+// their iPhone (phone). pushed: the server can wake an iPhone of theirs.
+func fillActivity(ctx context.Context, rdb *redis.Client, t *models.UserWithActivity, pushed bool) error {
+	listened := func(channel string) (bool, error) {
+		channels, err := rdb.PubSubChannels(ctx, channel).Result()
+		return len(channels) > 0, err
+	}
+	connected, err := listened(redisutil.GetUserChannel(t.ID))
+	if err != nil {
+		return err
+	}
+	desktop, err := listened(redisutil.GetUserDesktopChannel(t.ID))
+	if err != nil {
+		return err
+	}
+	phoneOpen, err := listened(redisutil.GetUserPhoneChannel(t.ID))
+	if err != nil {
+		return err
+	}
+	since, idle, err := idleSince(ctx, rdb, t.ID)
+	if err != nil {
+		return err
+	}
+
+	t.IsActive = connected
+	t.IsIdle = connected && idle
+	t.OnPhone = !connected && pushed
+	t.Phone = pushed || phoneOpen
+	t.AwaySince = 0
+	switch {
+	case !desktop:
+		t.Desktop = models.DesktopOffline
+	case idle:
+		t.Desktop = models.DesktopAway
+		t.AwaySince = since
+	default:
+		t.Desktop = models.DesktopActive
+	}
+	return nil
 }
