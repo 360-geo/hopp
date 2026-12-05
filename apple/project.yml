@@ -58,6 +58,13 @@ targets:
       - sdk: QuartzCore.framework
       - sdk: Security.framework
       - sdk: VideoToolbox.framework
+    # XcodeGen writes this file from the properties here: edit them, not it.
+    entitlements:
+      path: iOS/Hopp.entitlements
+      properties:
+        # VoIP pushes wake the app for an incoming call (VoIPPush.swift).
+        # Exporting for App Store Connect makes it "production".
+        aps-environment: development
     info:
       path: iOS/Info.plist
       properties:

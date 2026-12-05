@@ -94,7 +94,7 @@ private struct TeammateRow: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.green)
-                .disabled(!teammate.isActive || !canStart)
+                .disabled(!teammate.isCallable || !canStart)
                 .accessibilityLabel("Call \(teammate.name)")
             }
         }

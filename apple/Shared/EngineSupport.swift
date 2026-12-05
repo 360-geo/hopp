@@ -29,15 +29,18 @@ extension Teammate {
             let with = names.isEmpty ? "" : " with \(names.formatted(.list(type: .and)))"
             return (callRoom.map { "In \($0)" } ?? "In a call") + with
         }
-        if !isActive { return "Offline" }
+        if !isActive { return onPhone ? "On iPhone" : "Offline" }
         return isIdle ? "Away" : "Online"
     }
+
+    /// A call reaches them: they're online, or their iPhone rings.
+    var isCallable: Bool { isActive || onPhone }
 }
 
 extension [Teammate] {
     /// In a call first, then online, then offline; by first name within each.
     func sortedForList() -> [Teammate] {
-        func rank(_ t: Teammate) -> Int { t.isInCall ? 0 : t.isActive ? 1 : 2 }
+        func rank(_ t: Teammate) -> Int { t.isInCall ? 0 : t.isActive ? 1 : t.onPhone ? 2 : 3 }
         return sorted { a, b in
             if rank(a) != rank(b) { return rank(a) < rank(b) }
             return a.firstName.localizedCaseInsensitiveCompare(b.firstName) == .orderedAscending
@@ -194,7 +197,7 @@ struct PresenceBadge: View {
                 .overlay(Circle().stroke(.background, lineWidth: 2))
         } else {
             Circle()
-                .fill(!teammate.isActive ? .gray : teammate.isIdle ? .yellow : .green)
+                .fill(teammate.isActive ? (teammate.isIdle ? .yellow : .green) : teammate.onPhone ? .blue : .gray)
                 .frame(width: size, height: size)
                 .overlay(Circle().stroke(.background, lineWidth: 2))
         }

@@ -783,6 +783,13 @@ func (h *AuthHandler) Teammates(c echo.Context) error {
 			continue
 		}
 		teammates[i].IsActive = len(channels) > 0
+		if !teammates[i].IsActive && len(h.Config.APNs.Key) > 0 {
+			phones, err := models.GetPushTokens(h.DB, teammates[i].ID)
+			if err != nil {
+				c.Logger().Error("Error checking push tokens:", err)
+			}
+			teammates[i].OnPhone = len(phones) > 0
+		}
 		if teammates[i].IsActive {
 			idle, err := isIdle(ctx, h.Redis, teammates[i].ID)
 			if err != nil {

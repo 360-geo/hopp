@@ -6,6 +6,7 @@ import (
 	"hopp-backend/internal/callstate"
 	"hopp-backend/internal/config"
 	"hopp-backend/internal/email"
+	"hopp-backend/internal/push"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/labstack/echo/v4"
@@ -51,4 +52,6 @@ type ServerState struct {
 	Redis       *redis.Client
 	EmailClient email.EmailClient
 	CallState   *callstate.Tracker
+	// Push wakes iPhones for incoming calls; nil without an APNs key.
+	Push *push.Sender
 }

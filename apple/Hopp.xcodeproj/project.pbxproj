@@ -48,6 +48,7 @@
 		B8811F8E1488B54FEDF6EE87 /* hopp_engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D670B4D3DDCF94C712F756A /* hopp_engine.swift */; };
 		C241C73B6E9658FB123E2AF6 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 774C3EACF57DE6E5B379D92F /* Sparkle */; };
 		C59DE0F422EED76DEF11F16C /* CoreMedia.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DC37297BADF00D136256D205 /* CoreMedia.framework */; };
+		C9E8794C3403EFB6DDCE8DC6 /* VoIPPush.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61DBF4E062AC7F27FBE23161 /* VoIPPush.swift */; };
 		CB3EAD0CE54A6C2160437622 /* hopp_engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D670B4D3DDCF94C712F756A /* hopp_engine.swift */; };
 		CDF909FED47134F4F6421171 /* Updater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 243EEFB730F7B019C2C7B555 /* Updater.swift */; };
 		D352A4F105C906D06B43A473 /* Sounds.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A96CD77E41F2231CF15DD9 /* Sounds.swift */; };
@@ -67,6 +68,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		072C06C1B6B251AAB8DBDB88 /* Hopp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Hopp.entitlements; sourceTree = "<group>"; };
 		09FEB80E013C9DC20EF769B0 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		10540AF580E49E29BFC405BD /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
 		19AA8C54CF4C5AD857717362 /* tray-dark-default.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "tray-dark-default.png"; sourceTree = "<group>"; };
@@ -84,6 +86,7 @@
 		4ECE9191CB2314FC7E485052 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		5328037C0B4F09E944298B3E /* icon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = icon.icns; sourceTree = "<group>"; };
 		59B5FFF33E9F3BCF7AF80313 /* Notifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifier.swift; sourceTree = "<group>"; };
+		61DBF4E062AC7F27FBE23161 /* VoIPPush.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoIPPush.swift; sourceTree = "<group>"; };
 		6D670B4D3DDCF94C712F756A /* hopp_engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = hopp_engine.swift; sourceTree = "<group>"; };
 		6E7B3D4F48DC193CA608BCF4 /* incoming-call.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = "incoming-call.mp3"; sourceTree = "<group>"; };
 		70D1B63C271693B81B005712 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
@@ -169,10 +172,12 @@
 				F821595A61042BEBF7F8F9AD /* AudioSession.swift */,
 				DBB5ADDEB9B0BB83DF39AC98 /* CallKitBridge.swift */,
 				CCE8D636D34C2827CB0C87FA /* CallView.swift */,
+				072C06C1B6B251AAB8DBDB88 /* Hopp.entitlements */,
 				B008A1A7A52D436F21CA6D59 /* HoppApp.swift */,
 				4ECE9191CB2314FC7E485052 /* Info.plist */,
 				F6BD3AAC70FF4D4F91474F24 /* SignInView.swift */,
 				A18269F67D587C1DF0C1580A /* TeammatesView.swift */,
+				61DBF4E062AC7F27FBE23161 /* VoIPPush.swift */,
 			);
 			path = iOS;
 			sourceTree = "<group>";
@@ -449,6 +454,7 @@
 				4823F27116F89D1529B9AB74 /* Keychain.swift in Sources */,
 				929FD68A765EED3B29D9DB51 /* SignInView.swift in Sources */,
 				384538FB5770323B6C967E81 /* TeammatesView.swift in Sources */,
+				C9E8794C3403EFB6DDCE8DC6 /* VoIPPush.swift in Sources */,
 				B8811F8E1488B54FEDF6EE87 /* hopp_engine.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -642,6 +648,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = iOS/Hopp.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = AD9N3JU7P5;
@@ -669,6 +676,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = iOS/Hopp.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = AD9N3JU7P5;

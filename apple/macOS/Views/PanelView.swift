@@ -461,7 +461,7 @@ private struct MissedCallsCard: View {
                         Button("Call back") { model.call(teammate) }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
-                            .disabled(!model.connected || !teammate.isActive || teammate.isInCall)
+                            .disabled(!model.connected || !teammate.isCallable || teammate.isInCall)
                     }
                     Button {
                         model.clearMissedCall(from: missed.callerID)
@@ -592,12 +592,13 @@ private struct TeammateRow: View {
         .onHover { hovering = $0 }
     }
 
-    /// Someone you can reach now: online, and Hopp connected.
-    private var reachable: Bool { model.connected && teammate.isActive }
+    /// Someone you can reach now: online or on their iPhone, and Hopp connected.
+    private var reachable: Bool { model.connected && teammate.isCallable }
 
-    /// Nothing for someone offline: the row says so.
+    /// Nothing for someone offline: the row says so. Invites need them
+    /// online: they don't ring the iPhone.
     @ViewBuilder private var action: some View {
-        if !reachable || inOurCall {
+        if !reachable || inOurCall || (model.inCall && !teammate.isActive) {
             EmptyView()
         } else if model.inCall {
             if model.inviting.contains(teammate.id) {

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,5 +91,17 @@ func TestJoinRequestExpires(t *testing.T) {
 	mr.FastForward(joinRequestTTL + time.Second)
 	if _, ok := claimJoinRequest(rdb, "asker", "req1", "room-a"); ok {
 		t.Fatal("an expired request was answered")
+	}
+}
+
+func TestValidPushToken(t *testing.T) {
+	token, ok := validPushToken(" 0A1B2C3D4E5F60718293A4B5C6D7E8F90A1B2C3D4E5F60718293A4B5C6D7E8F9 ")
+	if !ok || token != "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9" {
+		t.Errorf("valid token refused or not normalised: %q %v", token, ok)
+	}
+	for _, bad := range []string{"", "abcd", "../../etc/passwd", strings.Repeat("zz", 32)} {
+		if _, ok := validPushToken(bad); ok {
+			t.Errorf("accepted %q", bad)
+		}
 	}
 }

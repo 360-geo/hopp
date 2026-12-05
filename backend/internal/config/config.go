@@ -88,6 +88,14 @@ type Config struct {
 	Turnstile struct {
 		SecretKey string
 	}
+	// APNs wakes the iPhone app for an incoming call with a VoIP push.
+	// Without a key, calls only ring where the app is open.
+	APNs struct {
+		Key    []byte // the .p8 key's PEM
+		KeyID  string
+		TeamID string
+		Topic  string // the iPhone app's bundle id plus ".voip"
+	}
 }
 
 func Load() (*Config, error) {
@@ -228,7 +236,46 @@ func Load() (*Config, error) {
 
 	c.Turnstile.SecretKey = os.Getenv("CLOUDFLARE_SECRET_KEY")
 
+	if err := loadAPNs(c); err != nil {
+		return c, err
+	}
+
 	return c, nil
+}
+
+// loadAPNs reads the APNs key from APNS_KEY_FILE, or from APNS_KEY: the
+// .p8 file's contents, or just its base64 lines run together, which fit on
+// one line of an .env file.
+func loadAPNs(c *Config) error {
+	key := []byte(os.Getenv("APNS_KEY"))
+	if path := os.Getenv("APNS_KEY_FILE"); path != "" {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("reading APNS_KEY_FILE: %w", err)
+		}
+		key = data
+	}
+	text := strings.TrimSpace(string(key))
+	switch {
+	case text == "":
+		return nil
+	case strings.Contains(text, "BEGIN"):
+		text = strings.ReplaceAll(text, `\n`, "\n")
+	default:
+		text = "-----BEGIN PRIVATE KEY-----\n" + text + "\n-----END PRIVATE KEY-----"
+	}
+	c.APNs.Key = []byte(text)
+	c.APNs.KeyID = os.Getenv("APNS_KEY_ID")
+	c.APNs.TeamID = os.Getenv("APNS_TEAM_ID")
+	c.APNs.Topic = os.Getenv("APNS_TOPIC")
+	if c.APNs.Topic == "" {
+		// 360GEO's iPhone app (apple/project.yml).
+		c.APNs.Topic = "nl.360geo.hopp.mobile.voip"
+	}
+	if c.APNs.KeyID == "" || c.APNs.TeamID == "" {
+		return fmt.Errorf("an APNs key needs APNS_KEY_ID and APNS_TEAM_ID")
+	}
+	return nil
 }
 
 // IsTurnstileEnabled reports whether Cloudflare Turnstile verification is

@@ -5,7 +5,10 @@ keeps the connection to the server and runs the calls' signalling:
 
 - **iOS/**: an audio-only iPhone app. The engine joins the call itself
   (LiveKit, the phone's microphone and speaker); CallKit gives it the
-  system's call screen, the lock screen and the car.
+  system's call screen, the lock screen and the car. A call wakes the app
+  with a VoIP push when the server has an APNs key (`APNS_KEY` and the
+  rest in `../selfhost/.env.example`); without one, it rings only while the
+  app is open.
 - **macOS/**: the menu bar app, which replaced the Tauri app in 1.4.0. The
   call itself runs in hopp_core, as before (microphone, speakers, screen
   sharing, remote control, drawing, camera, transcription and their
@@ -33,9 +36,8 @@ the first time it starts.
 
 ## Not there yet
 
-- iPhone: incoming calls while the app is closed (VoIP push), requests to
-  join our call while the app is in the background (they show on the call
-  screen), and distribution (TestFlight, then a Custom App through Apple
-  Business and Jamf).
+- iPhone: requests to join our call while the app is in the background
+  (they show on the call screen), and distribution beyond TestFlight (a
+  Custom App through Apple Business and Jamf).
 - Mac: rooms and invites, the permissions window, updates (Sparkle) and the
   release build.

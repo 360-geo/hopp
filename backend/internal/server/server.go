@@ -11,6 +11,7 @@ import (
 	"hopp-backend/internal/email"
 	"hopp-backend/internal/handlers"
 	"hopp-backend/internal/models"
+	"hopp-backend/internal/push"
 	"html/template"
 	"io"
 	"math"
@@ -124,6 +125,8 @@ func (s *Server) Initialize() error {
 	// Initialize JWT
 	s.JwtIssuer = handlers.NewJwtAuth(s.Config.Auth.SessionSecret)
 
+	s.setupPush()
+
 	// Initialize Resend email client
 	s.setupEmailClient()
 
@@ -149,6 +152,22 @@ func (s *Server) Initialize() error {
 	s.setupMiddleware()
 
 	return nil
+}
+
+// setupPush readies VoIP pushes for the iPhone app, if there's an APNs key.
+func (s *Server) setupPush() {
+	apns := s.Config.APNs
+	if len(apns.Key) == 0 {
+		s.Echo.Logger.Info("No APNs key: incoming calls don't wake iPhones")
+		return
+	}
+	sender, err := push.New(apns.Key, apns.KeyID, apns.TeamID, apns.Topic)
+	if err != nil {
+		s.Echo.Logger.Errorf("APNs disabled: %v", err)
+		return
+	}
+	s.Push = sender
+	s.Echo.Logger.Infof("APNs enabled for %s", apns.Topic)
 }
 
 func (s *Server) setupDatabase() {
@@ -260,6 +279,7 @@ func (s *Server) runMigrations() {
 		&models.Subscription{},
 		&models.Feedback{},
 		&models.SlackInstallation{},
+		&models.PushToken{},
 	)
 	if err != nil {
 		s.Echo.Logger.Fatal(err)
@@ -442,6 +462,8 @@ func (s *Server) setupRoutes() {
 	protectedAPI.DELETE("/teammates/:userId", auth.RemoveTeammate)
 
 	protectedAPI.GET("/websocket", handlers.CreateWSHandler(&s.ServerState))
+	protectedAPI.PUT("/push-token", auth.SavePushToken)
+	protectedAPI.DELETE("/push-token/:token", auth.DeletePushToken)
 	protectedAPI.GET("/get-invite-uuid", auth.GetInviteUUID)
 	protectedAPI.POST("/change-team/:uuid", auth.ChangeTeam)
 	protectedAPI.POST("/send-team-invites", auth.SendTeamInvites)

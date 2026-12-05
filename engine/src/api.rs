@@ -36,6 +36,9 @@ pub struct Teammate {
     /// Connected, but away from the keyboard for a while.
     #[serde(default)]
     pub is_idle: bool,
+    /// Not connected, but calling them rings their iPhone (a VoIP push).
+    #[serde(default)]
+    pub on_phone: bool,
     /// In a call: the others in it, by user id (us among them, if it's ours).
     #[serde(skip)]
     pub call_peer_ids: Vec<String>,
@@ -248,6 +251,53 @@ impl Api {
             .map(drop)
     }
 
+    /// Registers the iPhone's VoIP push token, so an incoming call wakes it.
+    pub(crate) async fn save_push_token(
+        &self,
+        token: &str,
+        sandbox: bool,
+    ) -> Result<(), EngineError> {
+        let url = self
+            .inner
+            .base
+            .join("api/auth/push-token")
+            .expect("static path");
+        let session = self.token().ok_or(EngineError::NotSignedIn)?;
+        self.request_as(
+            &session,
+            Method::PUT,
+            url,
+            Some(serde_json::json!({ "token": token, "sandbox": sandbox })),
+        )
+        .await
+        .map(drop)
+    }
+
+    /// Takes the phone's push token back from the server, as `session`: on
+    /// signing out, once the engine has let go of the session itself.
+    pub(crate) async fn delete_push_token(
+        &self,
+        token: &str,
+        session: &str,
+    ) -> Result<(), EngineError> {
+        self.request_as(session, Method::DELETE, self.push_token_url(token), None)
+            .await
+            .map(drop)
+    }
+
+    fn push_token_url(&self, token: &str) -> Url {
+        let mut url = self
+            .inner
+            .base
+            .join("api/auth/push-token/")
+            .expect("static path");
+        url.path_segments_mut()
+            .expect("an http url")
+            .pop_if_empty()
+            .push(token);
+        url
+    }
+
     fn room_url(&self, room_id: &str) -> Url {
         let mut url = self.inner.base.join("api/auth/room/").expect("static path");
         url.path_segments_mut()
@@ -299,6 +349,17 @@ impl Api {
         body: Option<serde_json::Value>,
     ) -> Result<reqwest::Response, EngineError> {
         let token = self.token().ok_or(EngineError::NotSignedIn)?;
+        self.request_as(&token, method, url, body).await
+    }
+
+    /// `request`, signed in as `token`.
+    async fn request_as(
+        &self,
+        token: &str,
+        method: Method,
+        url: Url,
+        body: Option<serde_json::Value>,
+    ) -> Result<reqwest::Response, EngineError> {
         let mut request = self.inner.http.request(method, url).bearer_auth(token);
         if let Some(body) = body {
             request = request.json(&body);
@@ -397,6 +458,15 @@ mod tests {
         assert_eq!(
             api.join_call_url("usr_1").as_str(),
             "https://hopp.example.com/api/auth/call/join/usr_1"
+        );
+    }
+
+    #[test]
+    fn takes_back_a_push_token_by_its_url() {
+        let api = Api::new("hopp.example.com").unwrap();
+        assert_eq!(
+            api.push_token_url("0a1b2c").as_str(),
+            "https://hopp.example.com/api/auth/push-token/0a1b2c"
         );
     }
 

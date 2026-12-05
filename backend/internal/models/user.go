@@ -166,6 +166,8 @@ type UserWithActivity struct {
 	IsActive bool `json:"is_active"`
 	// Online, but their app reports no mouse or keyboard input for a while.
 	IsIdle bool `json:"is_idle"`
+	// Not connected, but a call rings their iPhone (a VoIP push).
+	OnPhone bool `json:"on_phone"`
 }
 
 func (u *UserProfile) GetTeammates(db *gorm.DB) ([]UserWithActivity, error) {

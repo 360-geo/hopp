@@ -15,8 +15,8 @@ final class CallKitBridge: NSObject {
 
     private let provider: CXProvider
     private let controller = CXCallController()
-    /// The call iOS knows about; nil once it ended (or iOS ended it).
-    private var current: (uuid: UUID, outgoing: Bool)?
+    /// The call iOS knows about, with whom; nil once it ended (or iOS ended it).
+    private var current: (uuid: UUID, outgoing: Bool, peerId: String)?
 
     override init() {
         let configuration = CXProviderConfiguration()
@@ -37,7 +37,7 @@ final class CallKitBridge: NSObject {
     func startCall(to peerId: String, name: String) async -> Bool {
         let uuid = UUID()
         let handle = CXHandle(type: .generic, value: peerId)
-        current = (uuid, true)
+        current = (uuid, true, peerId)
         do {
             try await controller.request(CXTransaction(action: CXStartCallAction(call: uuid, handle: handle)))
         } catch {
@@ -51,16 +51,53 @@ final class CallKitBridge: NSObject {
 
     /// Shows a teammate's call on the system's call screen; it rings there.
     /// Known at once, so a call that ends before iOS answers still ends there.
+    /// Once only: the push and the connection may both bring the same call.
     func reportIncoming(from callerId: String, name: String) {
+        if isRinging(from: callerId) { return }
+        report(from: callerId, name: name, completion: {})
+    }
+
+    /// The same for a VoIP push, which iOS wants a call reported for every
+    /// time, before `completion`: one that's ringing already is reported
+    /// again (iOS just says it knows it), and one that comes in another
+    /// call is reported and ended at once.
+    func reportPushed(from callerId: String, name: String, completion: @escaping () -> Void) {
+        let handle = CXHandle(type: .generic, value: callerId)
+        if let current, isRinging(from: callerId) {
+            provider.reportNewIncomingCall(with: current.uuid, update: update(handle: handle, name: name)) { _ in
+                completion()
+            }
+        } else if current != nil {
+            let uuid = UUID()
+            provider.reportNewIncomingCall(with: uuid, update: update(handle: handle, name: name)) { _ in
+                Task { @MainActor in
+                    self.provider.reportCall(with: uuid, endedAt: nil, reason: .unanswered)
+                    completion()
+                }
+            }
+        } else {
+            report(from: callerId, name: name, completion: completion)
+        }
+    }
+
+    /// `callerId`'s call is the one ringing.
+    func isRinging(from callerId: String) -> Bool {
+        guard let current else { return false }
+        return !current.outgoing && current.peerId == callerId
+    }
+
+    private func report(from callerId: String, name: String, completion: @escaping () -> Void) {
         let uuid = UUID()
-        current = (uuid, false)
+        current = (uuid, false, callerId)
         let handle = CXHandle(type: .generic, value: callerId)
         provider.reportNewIncomingCall(with: uuid, update: update(handle: handle, name: name)) { error in
-            guard let error else { return }
-            // Focus or Do Not Disturb, for one: the app's own screen still shows it.
-            print("callkit: reporting the incoming call failed: \(error)")
             Task { @MainActor in
-                if self.current?.uuid == uuid { self.current = nil }
+                if let error {
+                    // Focus or Do Not Disturb, for one: the app's own screen still shows it.
+                    print("callkit: reporting the incoming call failed: \(error)")
+                    if self.current?.uuid == uuid { self.current = nil }
+                }
+                completion()
             }
         }
     }
@@ -96,9 +133,9 @@ final class CallKitBridge: NSObject {
     }
 
     /// The call ended other than through iOS: the other side, a failure.
-    func ended() {
+    func ended(_ reason: CXCallEndedReason = .remoteEnded) {
         guard let current else { return }
-        provider.reportCall(with: current.uuid, endedAt: nil, reason: .remoteEnded)
+        provider.reportCall(with: current.uuid, endedAt: nil, reason: reason)
         self.current = nil
     }
 

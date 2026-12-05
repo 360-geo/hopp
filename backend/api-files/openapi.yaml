@@ -44,6 +44,9 @@ components:
         is_idle:
           type: boolean
           description: Online, but the user's app reports no mouse or keyboard input for a while
+        on_phone:
+          type: boolean
+          description: Not connected, but a call rings the user's iPhone (a VoIP push)
         team_id:
           type: integer
           format: uint
@@ -1039,6 +1042,64 @@ paths:
                 $ref: "#/components/schemas/Error"
         "500":
           description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/auth/push-token:
+    put:
+      summary: Register the iPhone app's VoIP push token
+      description: An incoming call wakes the phone with a VoIP push through APNs. Registering a token another user had moves it to this user.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+                  description: The device token from PushKit, in hex
+                sandbox:
+                  type: boolean
+                  description: A development build's token, for APNs' sandbox
+      responses:
+        "204":
+          description: Token stored
+        "400":
+          description: Not a device token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/auth/push-token/{token}:
+    delete:
+      summary: Forget one of the user's phones
+      description: The app signed out on it, so it no longer rings.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Token removed
+        "401":
+          description: Unauthorized
           content:
             application/json:
               schema:

@@ -40,12 +40,34 @@ final class AppModel {
     private var engineServer: String?
     private let audio = AudioSession()
     private let callKit = CallKitBridge()
+    private let voip = VoIPPush()
+    /// A call a push woke us for, until the engine rings with it too: then
+    /// what the user did on the system's call screen meanwhile is done.
+    private var pushedCall: PushedCall?
+    private struct PushedCall {
+        let callerId: String
+        /// Answered (true) or declined (false) before the engine rang.
+        var answer: Bool?
+    }
+    #if DEBUG
+    /// Development builds' push tokens are for APNs' sandbox.
+    private static let pushSandbox = true
+    #else
+    private static let pushSandbox = false
+    #endif
 
     init() {
         // The one typed in Settings, else the one this build was made for.
         let typed = UserDefaults.standard.string(forKey: "server").flatMap { $0.isEmpty ? nil : $0 }
         server = typed ?? Bundle.main.object(forInfoDictionaryKey: "HoppServer") as? String ?? ""
         callKit.model = self
+        voip.onToken = { [weak self] token in
+            self?.engine?.setPushToken(token: token, sandbox: Self.pushSandbox)
+        }
+        voip.onIncomingCall = { [weak self] callerId, name, completion in
+            guard let self else { return completion() }
+            incomingCallPushed(from: callerId, name: name, completion: completion)
+        }
         if let token = Keychain.token, !server.isEmpty {
             signIn(token: token)
         }
@@ -61,6 +83,7 @@ final class AppModel {
             Task { @MainActor in self?.handle(event) }
         }
         let engine = try HoppEngine(server: server, listener: listener)
+        engine.setPushToken(token: voip.token, sandbox: Self.pushSandbox)
         self.engine = engine
         engineServer = server
         return engine
@@ -251,22 +274,37 @@ final class AppModel {
         }
     }
 
-    /// Picks up, if the microphone may be used; `done(false)` declines.
+    /// Picks up, if the microphone may be used; `done(false)` declines. A
+    /// call a push brought is picked up once the engine rings with it.
     func performAccept(_ done: @escaping (Bool) -> Void) {
         Task {
             guard await AudioSession.microphoneAllowed() else {
                 notice = Self.microphoneNeeded
-                engine?.reject()
+                if pushedCall != nil {
+                    pushedCall?.answer = false
+                } else {
+                    engine?.reject()
+                }
                 done(false)
                 return
             }
             audio.prepare()
-            engine?.accept()
+            if pushedCall != nil {
+                pushedCall?.answer = true
+            } else {
+                engine?.accept()
+            }
             done(true)
         }
     }
 
-    func performHangUp() { engine?.hangUp() }
+    func performHangUp() {
+        if pushedCall != nil, case .idle = callState {
+            pushedCall?.answer = false
+        } else {
+            engine?.hangUp()
+        }
+    }
 
     func performSetMuted(_ muted: Bool) { engine?.setMuted(muted: muted) }
 
@@ -280,6 +318,40 @@ final class AppModel {
         speakerOn = false
     }
 
+    // MARK: Pushes
+
+    /// A teammate rings while the app slept: shows the call at once, as iOS
+    /// demands, and connects; the server then rings the engine with it
+    /// (`callStateChanged`). If that doesn't happen soon after connecting,
+    /// the call is over: they hung up, or another device took it.
+    private func incomingCallPushed(from callerId: String, name: String, completion: @escaping () -> Void) {
+        let name = teammate(callerId)?.name ?? name
+        callKit.reportPushed(from: callerId, name: name, completion: completion)
+        guard isSignedIn, let engine else {
+            callKit.ended(.failed)
+            return
+        }
+        // The engine rings with it already, or we're in another call.
+        guard case .idle = callState else { return }
+        // A second push for the same call.
+        if pushedCall?.callerId == callerId { return }
+        pushedCall = PushedCall(callerId: callerId)
+        engine.wokenByPush()
+        lapsePushedCall(from: callerId, after: .seconds(20))
+    }
+
+    /// Ends the pushed call if the engine hasn't rung with it by then.
+    private func lapsePushedCall(from callerId: String, after delay: Duration) {
+        Task {
+            try? await Task.sleep(for: delay)
+            guard pushedCall?.callerId == callerId, case .idle = callState else { return }
+            print("push: \(callerId)'s call is over")
+            pushedCall = nil
+            callKit.ended()
+            audio.callEnded()
+        }
+    }
+
     // MARK: Engine events
 
     private func handle(_ event: EngineEvent) {
@@ -289,6 +361,10 @@ final class AppModel {
             connection = state
             // Presence changed unseen while the connection was down.
             if connected, !wasConnected { Task { await refresh() } }
+            // The server rings a device that connects right away.
+            if connected, !wasConnected, let pushedCall {
+                lapsePushedCall(from: pushedCall.callerId, after: .seconds(5))
+            }
         case .callStateChanged(let state):
             callStateChanged(to: state)
         case .callFailed(let failure):
@@ -355,6 +431,19 @@ final class AppModel {
             callElsewhere = nil
             audio.play(.ringback)
         case .incoming(let callerId):
+            if let pushed = pushedCall, pushed.callerId == callerId {
+                pushedCall = nil
+                switch pushed.answer {
+                case true?:
+                    engine?.accept()
+                    return
+                case false?:
+                    engine?.reject()
+                    return
+                case nil:
+                    break // still ringing on the system's call screen
+                }
+            }
             let name = teammate(callerId)?.name ?? "Teammate"
             callKit.reportIncoming(from: callerId, name: name)
         case .connecting, .joiningRoom:

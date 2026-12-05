@@ -322,6 +322,22 @@ impl HoppEngine {
         self.inner.reconnect_if_needed();
     }
 
+    /// A VoIP push woke the app for a call: connects anew, as a connection
+    /// that slept with the app may be dead without the engine knowing. The
+    /// server then rings this device too. A call that's ringing here or on
+    /// keeps its connection.
+    pub fn woken_by_push(&self) {
+        self.inner.woken_by_push();
+    }
+
+    /// The phone's VoIP push token, so an incoming call wakes the app;
+    /// `None` once iOS took it back. Kept, given to the server whenever the
+    /// connection comes up, and taken back on signing out. `sandbox` for a
+    /// development build's token.
+    pub fn set_push_token(&self, token: Option<String>, sandbox: bool) {
+        self.inner.set_push_token(token, sandbox);
+    }
+
     pub async fn profile(&self) -> Result<Profile, EngineError> {
         let api = self.inner.api.clone();
         let result = self.inner.run(async move { api.profile().await }).await;
@@ -653,6 +669,8 @@ struct State {
     media_pending: bool,
     /// Away from the computer, as the app said last.
     idle: bool,
+    /// The phone's VoIP push token, and whether it's the sandbox's.
+    push_token: Option<(String, bool)>,
     /// While `Asking`: our request's id.
     join_request: Option<String>,
     /// Our invites into the call that are ringing: by invitee, the invite's
@@ -676,6 +694,7 @@ impl Default for State {
             awaiting_tokens: false,
             media_pending: false,
             idle: false,
+            push_token: None,
             join_request: None,
             outgoing_invites: HashMap::new(),
             incoming_invites: HashMap::new(),
@@ -817,6 +836,17 @@ impl Inner {
             return;
         }
         self.end_call_locally(true);
+        // The phone no longer rings for the one signing out.
+        if let (Some(session), Some((push_token, _))) =
+            (self.api.token(), self.state.lock().push_token.clone())
+        {
+            let api = self.api.clone();
+            self.runtime.spawn(async move {
+                if let Err(e) = api.delete_push_token(&push_token, &session).await {
+                    log::warn!("engine: taking back the push token failed: {e}");
+                }
+            });
+        }
         self.api.set_token(token.clone());
         match token {
             Some(token) => self.connect(&token),
@@ -837,6 +867,58 @@ impl Inner {
         if !connected {
             self.connect(&token);
         }
+    }
+
+    fn woken_by_push(self: &Arc<Self>) {
+        let Some(token) = self.api.token() else {
+            return;
+        };
+        if self.state.lock().call == CallState::Idle {
+            self.connect(&token);
+        } else {
+            self.reconnect_if_needed();
+        }
+    }
+
+    fn set_push_token(&self, token: Option<String>, sandbox: bool) {
+        let old = {
+            let mut state = self.state.lock();
+            let new = token.map(|token| (token, sandbox));
+            if state.push_token == new {
+                return;
+            }
+            std::mem::replace(&mut state.push_token, new)
+        };
+        let Some(session) = self.api.token() else {
+            return;
+        };
+        match (self.state.lock().push_token.clone(), old) {
+            (Some(_), _) => self.register_push_token(),
+            (None, Some((old, _))) => {
+                let api = self.api.clone();
+                self.runtime.spawn(async move {
+                    if let Err(e) = api.delete_push_token(&old, &session).await {
+                        log::warn!("engine: taking back the push token failed: {e}");
+                    }
+                });
+            }
+            (None, None) => {}
+        }
+    }
+
+    /// Gives the server the phone's push token, if there is one. Again on
+    /// every connection: cheap, and a server updated since hears of it too.
+    fn register_push_token(&self) {
+        let Some((token, sandbox)) = self.state.lock().push_token.clone() else {
+            return;
+        };
+        let api = self.api.clone();
+        self.runtime.spawn(async move {
+            match api.save_push_token(&token, sandbox).await {
+                Ok(()) => log::info!("engine: push token registered"),
+                Err(e) => log::warn!("engine: registering the push token failed: {e}"),
+            }
+        });
     }
 
     /// Starts a new connection, replacing the one there is.
@@ -880,8 +962,14 @@ impl Inner {
             }
             let was_connected = state.connection == ConnectionState::Connected;
             state.connection = connection.clone();
-            if !was_connected && state.connection == ConnectionState::Connected && state.idle {
+            let came_up = !was_connected && state.connection == ConnectionState::Connected;
+            if came_up && state.idle {
                 state.send(ClientMessage::IdleStatus { idle: true });
+            }
+            if came_up && state.push_token.is_some() {
+                drop(state);
+                self.register_push_token();
+                state = self.state.lock();
             }
             let mut events = vec![EngineEvent::ConnectionChanged { state: connection }];
             if was_connected && state.connection != ConnectionState::Connected {

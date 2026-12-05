@@ -105,6 +105,10 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 			return err
 		}
 
+		// A teammate may be ringing us already: an iPhone that a push woke
+		// connects to answer it.
+		replayPendingCalls(c, server, ws, user.ID)
+
 		// Use done channel to signal when the connection is closed
 		done := make(chan struct{})
 
@@ -308,6 +312,36 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 	}
 }
 
+// replayPendingCalls rings a device that connects while a teammate is
+// ringing the user: an iPhone a push just woke, a computer back from sleep.
+func replayPendingCalls(ctx echo.Context, s *common.ServerState, ws *lockedConn, userID string) {
+	rdbCtx := context.Background()
+	iter := s.Redis.Scan(rdbCtx, 0, "call:pending:*"+userID+"*", 100).Iterator()
+	for iter.Next(rdbCtx) {
+		key := iter.Val()
+		callerID, err := s.Redis.Get(rdbCtx, key).Result()
+		if err != nil || callerID == userID || key != dedupeCallKey(callerID, userID) {
+			continue
+		}
+		startedAt := time.Now()
+		if ttl, err := s.Redis.TTL(rdbCtx, key).Result(); err == nil && ttl > 0 {
+			startedAt = startedAt.Add(ttl - callDedupeTTL)
+		}
+		msg, err := json.Marshal(messages.NewIncomingCallMessage(callerID, startedAt.Unix()))
+		if err != nil {
+			continue
+		}
+		ctx.Logger().Infof("Replaying %s's call to %s, who just connected", callerID, userID)
+		if err := ws.WriteMessage(websocket.TextMessage, msg); err != nil {
+			ctx.Logger().Error("Error replaying a call: ", err)
+			return
+		}
+	}
+	if err := iter.Err(); err != nil {
+		ctx.Logger().Error("Error looking for ringing calls: ", err)
+	}
+}
+
 func sendWSErrorMessage(ws *lockedConn, message string) {
 	msg := messages.NewErrorMessage(message)
 	msgJSON, err := json.Marshal(msg)
@@ -326,6 +360,10 @@ func sendCalleeOfflineMessage(ctx echo.Context, ws *lockedConn, calleeID string)
 	}
 	ws.WriteMessage(websocket.TextMessage, msgJSON)
 }
+
+// callDedupeTTL is how long a call rings at most: the apps give up after a
+// minute. Answers after that find no call (consumePendingCall).
+const callDedupeTTL = 65 * time.Second
 
 func dedupeCallKey(a, b string) string {
 	if a < b {
@@ -352,7 +390,6 @@ func initiateCall(ctx echo.Context, s *common.ServerState, ws *lockedConn, rdb *
 	// Dedupe: prevent duplicate/glare call requests within ringing window.
 	// Symmetric key: pending A->B also blocks B->A. The value records who rang,
 	// so only the callee of this call can accept it.
-	const callDedupeTTL = 30 * time.Second
 	acquired, err := s.Redis.SetNX(rdbCtx, dedupeKey, callerId, callDedupeTTL).Result()
 	if err != nil {
 		// Fail closed: acceptCall requires this record, so ringing the callee
@@ -416,22 +453,10 @@ func initiateCall(ctx echo.Context, s *common.ServerState, ws *lockedConn, rdb *
 		return
 	}
 
-	// Check first if the callee online
-	channels, err := s.Redis.PubSubChannels(rdbCtx, calleeChannelID).Result()
-	if err != nil {
-		ctx.Logger().Error("Error getting channels: %v", err)
-		s.Redis.Del(rdbCtx, dedupeKey)
-		return
-	}
+	// The callee's iPhones ring through a push, besides the apps that are
+	// connected now.
+	phones := calleePhones(ctx, s, calleeID)
 
-	if len(channels) == 0 {
-		s.Redis.Del(rdbCtx, dedupeKey)
-		sendCalleeOfflineMessage(ctx, ws, calleeID)
-		return
-	}
-
-	// User is online ping the callee
-	// Publish a message to the callee channel
 	msg := messages.NewIncomingCallMessage(callerId, time.Now().Unix())
 	msgJSON, err := json.Marshal(msg)
 	if err != nil {
@@ -447,12 +472,12 @@ func initiateCall(ctx echo.Context, s *common.ServerState, ws *lockedConn, rdb *
 		sendWSErrorMessage(ws, "Call service temporarily unavailable")
 		return
 	}
-	if receivers == 0 {
-		// The callee went offline since the check above.
+	if receivers == 0 && len(phones) == 0 {
 		s.Redis.Del(rdbCtx, dedupeKey)
 		sendCalleeOfflineMessage(ctx, ws, calleeID)
 		return
 	}
+	ringPhones(ctx, s, caller, phones)
 
 	// Only now may the caller's app play the ringback tone.
 	ringing, err := json.Marshal(messages.NewCallRingingMessage(calleeID))
