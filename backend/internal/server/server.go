@@ -410,6 +410,9 @@ func (s *Server) setupRoutes() {
 
 	// Set the EmailClient field directly
 	auth.EmailClient = s.EmailClient
+	// And the push sender: the handlers tell the iPhone app whether pushes
+	// wake it, and teammates whose iPhone they wake.
+	auth.Push = s.Push
 	auth.CallState = s.CallState
 	slackHndlr.CallState = s.CallState
 
