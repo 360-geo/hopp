@@ -97,6 +97,9 @@ fn fs_main(in_: VSOut) -> @location(0) vec4<f32> {
     // Center-crop: compute UVs that center-crop source to fill tile.
     // When stretch_to_fill is set, skip the crop and use raw UVs (stretches to fill).
     var crop_uv = flipped;
+    // A portrait camera (a phone held upright) is fitted, not cropped: what
+    // it shows is usually something held up to it, top to bottom.
+    var outside_source = false;
     if (params.stretch_to_fill == 0u) {
         let src_aspect = src_w / src_h;
         let tile_aspect_val = f32(params.tile_aspect_num) / f32(params.tile_aspect_den);
@@ -104,6 +107,11 @@ fn fs_main(in_: VSOut) -> @location(0) vec4<f32> {
             // Source wider than tile: crop sides
             let scale = tile_aspect_val / src_aspect;
             crop_uv.x = (crop_uv.x - 0.5) * scale + 0.5;
+        } else if (src_h > src_w) {
+            // Portrait source, narrower than tile: fit, with bars at the sides
+            let scale = src_aspect / tile_aspect_val;
+            crop_uv.x = (crop_uv.x - 0.5) / scale + 0.5;
+            outside_source = crop_uv.x < 0.0 || crop_uv.x > 1.0;
         } else {
             // Source taller than tile: crop top/bottom
             let scale = src_aspect / tile_aspect_val;
@@ -144,7 +152,10 @@ fn fs_main(in_: VSOut) -> @location(0) vec4<f32> {
         local_min - center_luma - HALO_ALLOWANCE,
         local_max - center_luma + HALO_ALLOWANCE,
     );
-    let sharpened_rgb = clamp(rgb + vec3<f32>(delta), vec3<f32>(0.0), vec3<f32>(1.0));
+    var sharpened_rgb = clamp(rgb + vec3<f32>(delta), vec3<f32>(0.0), vec3<f32>(1.0));
+    if (outside_source) {
+        sharpened_rgb = vec3<f32>(0.0);
+    }
 
     // Optional rounded-corner mask. When radius is <= 0, skip masking entirely.
     // We intentionally use two paths:
