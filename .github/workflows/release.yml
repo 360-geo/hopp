@@ -143,6 +143,12 @@ jobs:
         with:
           targets: aarch64-apple-darwin
 
+      # Build scripts remember Xcode's paths (webrtc-sys links clang_rt from
+      # it), so a Cargo cache from another Xcode fails to link: keyed by it.
+      - name: Xcode version
+        id: xcode
+        run: echo "version=$(xcodebuild -version | head -1 | tr -cd '[:alnum:].')" >> "$GITHUB_OUTPUT"
+
       # hopp_core changes only with core/, which most releases leave alone,
       # so the build of this very tree is reused when there is one.
       - name: Key the core build
@@ -164,7 +170,7 @@ jobs:
         if: steps.core_cache.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@v2
         with:
-          key: core
+          key: core-${{ steps.xcode.outputs.version }}
           workspaces: core -> target
 
       - name: Build the core
@@ -184,7 +190,7 @@ jobs:
       - name: Cache the engine's Cargo build
         uses: Swatinem/rust-cache@v2
         with:
-          key: engine-mac
+          key: engine-mac-${{ steps.xcode.outputs.version }}
           workspaces: engine -> target
 
       # The Mac slice signals only: no WebRTC, so it builds in a minute or two.
@@ -343,10 +349,16 @@ jobs:
         with:
           targets: aarch64-apple-ios
 
+      # Build scripts remember Xcode's paths (webrtc-sys links clang_rt from
+      # it), so a Cargo cache from another Xcode fails to link: keyed by it.
+      - name: Xcode version
+        id: xcode
+        run: echo "version=$(xcodebuild -version | head -1 | tr -cd '[:alnum:].')" >> "$GITHUB_OUTPUT"
+
       - name: Cache the engine's Cargo build
         uses: Swatinem/rust-cache@v2
         with:
-          key: engine-ios
+          key: engine-ios-${{ steps.xcode.outputs.version }}
           workspaces: engine -> target
 
       # The iPhone slice only: a release needs no simulator.

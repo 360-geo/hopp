@@ -44,10 +44,16 @@ jobs:
           targets: aarch64-apple-darwin,aarch64-apple-ios
           components: rustfmt
 
+      # Build scripts remember Xcode's paths (webrtc-sys links clang_rt from
+      # it), so a Cargo cache from another Xcode fails to link: keyed by it.
+      - name: Xcode version
+        id: xcode
+        run: echo "version=$(xcodebuild -version | head -1 | tr -cd '[:alnum:].')" >> "$GITHUB_OUTPUT"
+
       - name: Cache Cargo builds
         uses: Swatinem/rust-cache@v2
         with:
-          key: apple
+          key: apple-${{ steps.xcode.outputs.version }}
           workspaces: engine -> target
 
       # The prebuilt libwebrtc the iPhone slice links, a download of its own.
