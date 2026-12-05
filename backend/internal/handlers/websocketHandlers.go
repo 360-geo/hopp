@@ -86,6 +86,10 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 		// The iPhone app says it's one; anything else (the 1.3 desktop app
 		// among them) is at the user's computer.
 		iPhone := c.QueryParam("device") == "iphone"
+		device := "desktop"
+		if iPhone {
+			device = "iphone"
+		}
 		deviceChannel := redisutil.GetUserDesktopChannel(user.ID)
 		if iPhone {
 			deviceChannel = redisutil.GetUserPhoneChannel(user.ID)
@@ -191,7 +195,7 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 				case parsedMessage.AcceptCallMessage != nil:
 					// Handle call accept
 					c.Logger().Info("Accepting call")
-					acceptCall(c, server, user.ID, *parsedMessage.AcceptCallMessage)
+					acceptCall(c, server, user.ID, device, *parsedMessage.AcceptCallMessage)
 				case parsedMessage.RejectCallMessage != nil:
 					// Handle call end
 					c.Logger().Info("Rejecting call")
@@ -305,6 +309,7 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 						parsedMessage.IncomingCall != nil,
 						parsedMessage.RejectCallMessage != nil,
 						parsedMessage.IncomingCallHandled != nil,
+						parsedMessage.MissedCallsChanged != nil,
 						parsedMessage.AcceptCallMessage != nil,
 						parsedMessage.CallTokensMessage != nil,
 						parsedMessage.TeammateOnlineMessage != nil,
@@ -507,6 +512,9 @@ func initiateCall(ctx echo.Context, s *common.ServerState, ws *lockedConn, rdb *
 		return
 	}
 	ringPhones(ctx, s, caller, phones)
+	logCallStarted(ctx.Logger(), s, callerId, calleeID)
+	// Calling back answers the calls they missed from the callee.
+	clearMissedCalls(ctx.Logger(), s, callerId, calleeID)
 
 	// Only now may the caller's app play the ringback tone.
 	ringing, err := json.Marshal(messages.NewCallRingingMessage(calleeID))
@@ -531,13 +539,22 @@ func rejectCall(ctx echo.Context, s *common.ServerState, rejecterID string, mess
 	}
 
 	s.Redis.Publish(context.Background(), redisutil.GetUserChannel(message.Payload.CallerID), payloadJSON)
-	publishIncomingCallHandled(ctx, s, rejecterID, message.Payload.CallerID)
+
+	// Busy in a call on another device, or an app that gave up ringing:
+	// missed, on all of the callee's apps.
+	outcome := models.CallDeclined
+	if message.Payload.RejectReason == "in-call" {
+		outcome = models.CallMissed
+	}
+	missed := settleRingingCall(ctx.Logger(), s, message.Payload.CallerID, rejecterID, outcome, "") == models.CallMissed
+	publishIncomingCallHandled(ctx, s, rejecterID, message.Payload.CallerID, missed)
 }
 
 // publishIncomingCallHandled tells all of the callee's apps (desktop, phone)
 // that one of them answered or declined the call: the others stop ringing.
-func publishIncomingCallHandled(ctx echo.Context, s *common.ServerState, calleeID, callerID string) {
-	msg, err := json.Marshal(messages.NewIncomingCallHandledMessage(callerID))
+// missed: nobody answered it, so they count it as missed.
+func publishIncomingCallHandled(ctx echo.Context, s *common.ServerState, calleeID, callerID string, missed bool) {
+	msg, err := json.Marshal(messages.NewIncomingCallHandledMessage(callerID, missed))
 	if err != nil {
 		ctx.Logger().Error(err)
 		return
@@ -545,7 +562,7 @@ func publishIncomingCallHandled(ctx echo.Context, s *common.ServerState, calleeI
 	s.Redis.Publish(context.Background(), redisutil.GetUserChannel(calleeID), msg)
 }
 
-func acceptCall(ctx echo.Context, s *common.ServerState, calleeID string, message messages.AcceptCallMessage) {
+func acceptCall(ctx echo.Context, s *common.ServerState, calleeID, device string, message messages.AcceptCallMessage) {
 	rdbCtx := context.Background()
 	callerID := message.Payload.CallerID
 
@@ -583,7 +600,11 @@ func acceptCall(ctx echo.Context, s *common.ServerState, calleeID string, messag
 		return
 	}
 	s.Redis.Publish(rdbCtx, redisutil.GetUserChannel(callerID), payloadJSON)
-	publishIncomingCallHandled(ctx, s, calleeID, callerID)
+	publishIncomingCallHandled(ctx, s, calleeID, callerID, false)
+	settleRingingCall(ctx.Logger(), s, callerID, calleeID, models.CallAnswered, device)
+	// Talking answers the calls either missed from the other.
+	clearMissedCalls(ctx.Logger(), s, calleeID, callerID)
+	clearMissedCalls(ctx.Logger(), s, callerID, calleeID)
 
 	// Next steps after accepting call
 	// 1. Create a room with the two participants
@@ -663,6 +684,8 @@ func sendCommonErrorMessage(s *common.ServerState, err string, userIDs ...string
 func endCall(ctx echo.Context, s *common.ServerState, userID string, message messages.CallEndMessage) {
 	// Release the dedupe lock so either party can call again immediately.
 	s.Redis.Del(context.Background(), dedupeCallKey(userID, message.Payload.ParticipantID))
+	// The caller gave up while it rang: the callee missed it.
+	settleRingingCall(ctx.Logger(), s, userID, message.Payload.ParticipantID, models.CallMissed, "")
 
 	// The peer to notify that the call ended. During ringing this is the only
 	// signal the callee gets; for active calls it's recomputed below.

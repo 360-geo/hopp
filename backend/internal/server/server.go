@@ -280,6 +280,7 @@ func (s *Server) runMigrations() {
 		&models.Feedback{},
 		&models.SlackInstallation{},
 		&models.PushToken{},
+		&models.Call{},
 	)
 	if err != nil {
 		s.Echo.Logger.Fatal(err)
@@ -467,6 +468,9 @@ func (s *Server) setupRoutes() {
 	protectedAPI.GET("/websocket", handlers.CreateWSHandler(&s.ServerState))
 	protectedAPI.PUT("/push-token", auth.SavePushToken)
 	protectedAPI.DELETE("/push-token/:token", auth.DeletePushToken)
+	protectedAPI.GET("/missed-calls", auth.MissedCalls)
+	protectedAPI.DELETE("/missed-calls", auth.ClearMissedCalls)
+	protectedAPI.DELETE("/missed-calls/:callerId", auth.ClearMissedCalls)
 	protectedAPI.GET("/get-invite-uuid", auth.GetInviteUUID)
 	protectedAPI.POST("/change-team/:uuid", auth.ChangeTeam)
 	protectedAPI.POST("/send-team-invites", auth.SendTeamInvites)

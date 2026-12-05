@@ -180,6 +180,20 @@ components:
         message:
           type: string
 
+    MissedCaller:
+      type: object
+      required: [caller_id, at, count]
+      properties:
+        caller_id:
+          type: string
+        at:
+          type: integer
+          format: int64
+          description: The last missed call from them, in Unix seconds
+        count:
+          type: integer
+          description: How many of their calls the user missed
+
     SubscriptionResponse:
       type: object
       required:
@@ -1117,6 +1131,64 @@ paths:
       responses:
         "204":
           description: Token removed
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/auth/missed-calls:
+    get:
+      summary: The teammates whose calls the user missed
+      description: Calls nobody answered on any of the user's apps, which the user hasn't cleared, grouped by caller, the last first. A missed_calls_changed websocket message says when to fetch them again.
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Missed calls
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MissedCaller"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Clear all of the user's missed calls
+      description: Clears them on all of the user's apps.
+      security:
+        - BearerAuth: []
+      responses:
+        "204":
+          description: Cleared
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/auth/missed-calls/{callerId}:
+    delete:
+      summary: Clear the calls the user missed from one teammate
+      description: Clears them on all of the user's apps.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: callerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Cleared
         "401":
           description: Unauthorized
           content:

@@ -76,6 +76,10 @@ const (
 	// Client -> Server: The asker gives up. Server -> Client: the request is
 	// over (given up, or answered by someone else in the call)
 	MessageTypeJoinRequestCancel MessageType = "join_request_cancel"
+
+	// Server -> Client: The user's missed calls changed (GET
+	// /api/auth/missed-calls): one was missed, or cleared on another device
+	MessageTypeMissedCallsChanged MessageType = "missed_calls_changed"
 )
 
 // BaseMessage represents the common structure of all WebSocket messages
@@ -247,6 +251,9 @@ func NewCallRingingMessage(calleeID string) *CallRingingMessage {
 // IncomingCallHandledPayload represents the payload for incoming call handled messages
 type IncomingCallHandledPayload struct {
 	CallerID string `json:"caller_id"`
+	// Nobody answered it: one of the apps gave up ringing, or the user was in
+	// a call. The others count it as missed too.
+	Missed bool `json:"missed,omitempty"`
 }
 
 // IncomingCallHandledMessage tells all of the callee's apps that one of them
@@ -257,13 +264,26 @@ type IncomingCallHandledMessage struct {
 }
 
 // NewIncomingCallHandledMessage creates a new incoming call handled message
-func NewIncomingCallHandledMessage(callerID string) *IncomingCallHandledMessage {
+func NewIncomingCallHandledMessage(callerID string, missed bool) *IncomingCallHandledMessage {
 	return &IncomingCallHandledMessage{
 		Type: MessageTypeIncomingCallHandled,
 		Payload: IncomingCallHandledPayload{
 			CallerID: callerID,
+			Missed:   missed,
 		},
 	}
+}
+
+// MissedCallsChangedMessage tells the user's apps to fetch their missed calls
+// again.
+type MissedCallsChangedMessage struct {
+	Type    MessageType    `json:"type"`
+	Payload map[string]any `json:"payload"`
+}
+
+// NewMissedCallsChangedMessage creates a new missed calls changed message
+func NewMissedCallsChangedMessage() *MissedCallsChangedMessage {
+	return &MissedCallsChangedMessage{Type: MessageTypeMissedCallsChanged, Payload: map[string]any{}}
 }
 
 // NewCalleeOfflineMessage creates a new callee offline message
@@ -494,6 +514,7 @@ type ParsedMessage struct {
 	JoinRequestAccept     *JoinRequestAcceptMessage
 	JoinRequestReject     *JoinRequestRejectMessage
 	JoinRequestCancel     *JoinRequestCancelMessage
+	MissedCallsChanged    *MissedCallsChangedMessage
 }
 
 // ParseMessage parses a raw message into a ParsedMessage
@@ -536,6 +557,12 @@ func ParseMessage(data []byte) (*ParsedMessage, error) {
 			return nil, err
 		}
 		parsed.IncomingCallHandled = &msg
+	case MessageTypeMissedCallsChanged:
+		var msg MissedCallsChangedMessage
+		if err := json.Unmarshal(data, &msg); err != nil {
+			return nil, err
+		}
+		parsed.MissedCallsChanged = &msg
 	case MessageTypeCallAccept:
 		var msg AcceptCallMessage
 		if err := json.Unmarshal(data, &msg); err != nil {
