@@ -618,6 +618,9 @@ impl HoppEngine {
     /// Shows a teammate's screen share (its frames go to the `VideoSink`),
     /// or stops.
     pub fn watch_screen_share(&self, track_id: String, watch: bool) {
+        // LiveKit sends the subscription from a task of its own: on the
+        // app's thread that needs the engine's runtime, or it panics.
+        let _runtime = self.inner.runtime.enter();
         if let Some(active) = self.inner.state.lock().active.as_ref() {
             active.watch(&track_id, watch);
         }
@@ -1428,6 +1431,8 @@ impl Inner {
                 }
             };
             if let Some(active) = &state.active {
+                // Inside the runtime, should LiveKit start a task for it.
+                let _runtime = self.runtime.enter();
                 active.set_muted(muted);
             }
             vec![state.transition(next)]
