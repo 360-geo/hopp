@@ -3,7 +3,7 @@ use crate::utils::geometry::{Extent, Position};
 use winit::window::Window;
 
 use objc2::MainThreadOnly;
-use objc2_app_kit::{NSWindow, NSWindowDelegate};
+use objc2_app_kit::{NSEvent, NSWindow, NSWindowDelegate};
 use objc2_foundation::{NSObject, NSObjectProtocol};
 
 objc2::define_class!(
@@ -67,6 +67,8 @@ impl MacosZoomDelegate {
 
 pub struct AspectRatioEnforcer {
     _zoom_delegate: objc2::rc::Retained<MacosZoomDelegate>,
+    /// When and where the title bar was last clicked, to tell a double-click.
+    last_title_bar_click: std::cell::Cell<Option<(std::time::Instant, (f32, f32))>>,
 }
 
 impl AspectRatioEnforcer {
@@ -75,11 +77,46 @@ impl AspectRatioEnforcer {
         set_macos_window_aspect_ratio(window, 16.0 / 9.0);
         Self {
             _zoom_delegate: zoom_delegate,
+            last_title_bar_click: std::cell::Cell::new(None),
         }
     }
 
     pub fn set_aspect_ratio(&mut self, window: &Window, content_aspect: f64) {
         set_macos_window_aspect_ratio(window, content_aspect);
+    }
+
+    /// A click on the title bar, at `position` (logical). The window's own
+    /// view takes those (its header has controls), so macOS doesn't answer a
+    /// double-click there: answer it as the user set it in System Settings.
+    /// Zoom, for "Fill" (the default) and "Zoom", is the largest size that
+    /// keeps the shared screen's shape (`windowWillUseStandardFrame`); again,
+    /// the size before.
+    pub fn title_bar_clicked(&self, window: &Window, position: (f32, f32)) {
+        let now = std::time::Instant::now();
+        let interval = std::time::Duration::from_secs_f64(NSEvent::doubleClickInterval());
+        let previous = self.last_title_bar_click.replace(Some((now, position)));
+        let double_click = previous.is_some_and(|(at, (x, y))| {
+            now.duration_since(at) <= interval
+                && (x - position.0).abs() <= 4.0
+                && (y - position.1).abs() <= 4.0
+        });
+        if !double_click {
+            return;
+        }
+        // A third click starts over.
+        self.last_title_bar_click.set(None);
+        let Some(ns_window) = ns_window(window) else {
+            return;
+        };
+        let action = objc2_foundation::NSUserDefaults::standardUserDefaults()
+            .stringForKey(objc2_foundation::ns_string!("AppleActionOnDoubleClick"))
+            .map(|action| action.to_string());
+        log::info!("title bar double-clicked (action: {action:?})");
+        match action.as_deref() {
+            Some("None") => {}
+            Some("Minimize") => ns_window.miniaturize(None),
+            _ => ns_window.zoom(None),
+        }
     }
 
     pub fn is_zoomed(&self, window: &Window) -> bool {
@@ -200,4 +237,17 @@ fn set_macos_window_aspect_ratio(window: &Window, content_aspect: f64) {
         let (min_w, min_h) = min_window_size_for_aspect(content_aspect);
         ns_window.setMinSize(NSSize::new(min_w, min_h));
     }
+}
+
+fn ns_window(window: &Window) -> Option<objc2::rc::Retained<NSWindow>> {
+    use objc2::rc::Retained;
+    use objc2_app_kit::NSView;
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let raw_handle = window.window_handle().ok()?;
+    let RawWindowHandle::AppKit(handle) = raw_handle.as_raw() else {
+        return None;
+    };
+    let ns_view: Retained<NSView> = unsafe { Retained::retain(handle.ns_view.as_ptr().cast()) }?;
+    ns_view.window()
 }

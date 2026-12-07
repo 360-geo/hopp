@@ -1640,6 +1640,13 @@ impl ScreensharingWindow {
                     self.modifiers,
                 );
                 if let Some(ev) = iced_event {
+                    let header_press = self.cursor.position().filter(|position| {
+                        position.y < WindowConstant::HEADER_HEIGHT
+                            && matches!(
+                                ev,
+                                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                            )
+                    });
                     let (_, statuses) = interface.update(
                         &[ev],
                         self.cursor,
@@ -1647,7 +1654,13 @@ impl ScreensharingWindow {
                         &mut self.clipboard,
                         &mut messages,
                     );
-                    let _ = statuses;
+                    // A click on the header that no control took is the title bar's.
+                    if let Some(position) = header_press {
+                        if statuses.first() == Some(&iced::event::Status::Ignored) {
+                            self.aspect_ratio_enforcer
+                                .title_bar_clicked(&self.window, (position.x, position.y));
+                        }
+                    }
                 }
 
                 self.cache = Some(interface.into_cache());

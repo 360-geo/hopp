@@ -133,6 +133,8 @@ impl AspectRatioEnforcer {
         set_windows_window_aspect_ratio(window, content_aspect, &mut self.aspect_state);
     }
 
+    pub fn title_bar_clicked(&self, _window: &Window, _position: (f32, f32)) {}
+
     pub fn is_zoomed(&self, _window: &Window) -> bool {
         false
     }
