@@ -394,6 +394,27 @@ final class MacModel {
     }
     #endif
 
+    #if DEBUG
+    /// Snapshots only (HOPP_SNAPSHOTS): a call with the first teammate, who
+    /// shares their screen, or with us sharing ours; nil ends it again.
+    func showSampleCall(weShare: Bool?) {
+        guard let weShare, let teammate = teammates.first else {
+            callState = .idle
+            others = []
+            sharingScreen = false
+            remoteControlOn = false
+            callStartedAt = nil
+            return
+        }
+        callState = .active(peerId: teammate.id, muted: false)
+        callStartedAt = Date().addingTimeInterval(-600)
+        others = [CoreParticipant(identity: "room:sample:\(teammate.id):audio", name: teammate.name,
+                                  connected: true, muted: false, hasCamera: false, isScreensharing: !weShare)]
+        sharingScreen = weShare
+        remoteControlOn = weShare
+    }
+    #endif
+
     /// A call rang out on this Mac: show it now; the server's list follows.
     private func callMissed(from callerID: String) {
         missedCalls = MissedCall.adding(callerID, to: missedCalls)
@@ -526,6 +547,8 @@ final class MacModel {
     /// hopp_core's windows (a shared screen, the camera) to the front; false
     /// if it has none.
     func bringCoreWindowsToFront() async -> Bool {
+        // macOS lets hopp_core take the focus only from the active app.
+        if NSApp.isActive, let coreApp = core.runningApplication { NSApp.yieldActivation(to: coreApp) }
         guard core.isRunning,
               case .bringWindowsToFrontResult(let any)? = try? await core.request(.bringWindowsToFront)
         else { return false }

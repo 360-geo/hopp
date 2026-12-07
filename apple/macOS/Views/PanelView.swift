@@ -226,8 +226,7 @@ private struct CallCard: View {
                 Button(role: .destructive) { model.hangUp() } label: {
                     Label("Cancel", systemImage: "phone.down.fill")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
+                .buttonStyle(HangUpButtonStyle())
             }
         case .asking(let id):
             card(name: name(id), status: "Asking to join their call…") {
@@ -256,47 +255,68 @@ private struct CallCard: View {
     }
 
     private var controls: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                toggle(model.micMuted ? "mic.slash.fill" : "mic.fill", on: !model.micMuted,
-                       help: model.micMuted ? "Unmute" : "Mute") { model.toggleMute() }
-                    .overlay(alignment: .bottom) {
-                        if !model.micMuted { LevelMeter(level: model.micLevel).padding(.bottom, 3) }
-                    }
-                deviceMenu(help: "Choose a microphone") {
-                    ForEach(model.microphones, id: \.name) { device in
-                        pick(device.name, chosen: device.name == model.settings.lastUsedMicrophone) {
-                            model.selectMicrophone(device.name)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                ControlTile(title: model.micMuted ? "Unmute" : "Mute",
+                            image: model.micMuted ? "mic.slash.fill" : "mic.fill",
+                            on: !model.micMuted, help: model.micMuted ? "Unmute" : "Mute") {
+                    model.toggleMute()
+                } menu: {
+                    deviceMenu(help: "Choose a microphone") {
+                        ForEach(model.microphones, id: \.name) { device in
+                            pick(device.name, chosen: device.name == model.settings.lastUsedMicrophone) {
+                                model.selectMicrophone(device.name)
+                            }
                         }
                     }
                 }
-                toggle(model.cameraOn ? "video.fill" : "video.slash.fill", on: model.cameraOn,
-                       help: model.cameraOn ? "Turn the camera off" : "Turn the camera on") { model.toggleCamera() }
-                deviceMenu(help: "Choose a camera") {
-                    ForEach(model.cameras, id: \.id) { camera in
-                        pick(camera.name, chosen: camera.name == (model.settings.lastUsedCamera
-                            ?? model.cameras.first(where: \.isDefault)?.name)) {
-                            model.selectCamera(camera.name)
+                .overlay(alignment: .bottom) {
+                    if !model.micMuted { LevelMeter(level: model.micLevel).padding(.bottom, 5) }
+                }
+                ControlTile(title: model.cameraOn ? "Stop camera" : "Camera",
+                            image: model.cameraOn ? "video.fill" : "video.slash.fill",
+                            on: model.cameraOn,
+                            help: model.cameraOn ? "Turn the camera off" : "Turn the camera on") {
+                    model.toggleCamera()
+                } menu: {
+                    deviceMenu(help: "Choose a camera") {
+                        ForEach(model.cameras, id: \.id) { camera in
+                            pick(camera.name, chosen: camera.name == (model.settings.lastUsedCamera
+                                ?? model.cameras.first(where: \.isDefault)?.name)) {
+                                model.selectCamera(camera.name)
+                            }
                         }
                     }
                 }
-                toggle("rectangle.inset.filled.on.rectangle", on: model.sharingScreen,
-                       help: model.sharingScreen ? "Stop sharing" : "Share your screen") { model.toggleScreenShare() }
-                if model.sharingScreen {
-                    toggle(model.remoteControlOn ? "cursorarrow.rays" : "cursorarrow.slash", on: model.remoteControlOn,
-                           help: model.remoteControlOn ? "Stop your pair controlling this Mac"
-                               : "Let your pair control this Mac") { model.toggleRemoteControl() }
+                ControlTile(title: model.sharingScreen ? "Stop sharing" : "Share screen",
+                            image: "rectangle.inset.filled.on.rectangle",
+                            on: model.sharingScreen,
+                            help: model.sharingScreen ? "Stop sharing your screen" : "Share your screen") {
+                    model.toggleScreenShare()
+                } menu: {
+                    EmptyView()
                 }
-                Spacer()
-                hangUpButton
             }
-            if model.sharingScreen || model.othersSharing || model.roomID != nil {
+            if let sharer = othersSharingName {
+                Button { model.openSharedScreen() } label: {
+                    Label("Show \(sharer) screen", systemImage: "eye")
+                        .frame(maxWidth: .infinity)
+                }
+                .controlSize(.large)
+                .buttonStyle(.bordered)
+            }
+            if model.sharingScreen {
+                Toggle(isOn: Binding(get: { model.remoteControlOn }, set: { _ in model.toggleRemoteControl() })) {
+                    Text("\(pairName) may control this Mac")
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .help("Lets them use their mouse and keyboard on your shared screen")
+            }
+            if model.sharingScreen || model.roomID != nil {
                 HStack(spacing: 12) {
                     if model.sharingScreen {
                         Button("Share something else") { model.changeSharedContent() }
-                    }
-                    if model.othersSharing {
-                        Button("Show their screen") { model.openSharedScreen() }
                     }
                     if model.roomID != nil {
                         Button("Copy room link") { model.copyRoomLink() }
@@ -319,7 +339,27 @@ private struct CallCard: View {
                     }
                 }
             }
+            hangUpButton
         }
+    }
+
+    /// "Jaco's", or "their" when more than one shares; nil when nobody does.
+    private var othersSharingName: String? {
+        let sharers = model.others.filter(\.isScreensharing)
+        guard let sharer = sharers.first else { return nil }
+        guard sharers.count == 1 else { return "their" }
+        return "\(firstName(sharer))’s"
+    }
+
+    /// Whom we let control this Mac: the one other, or teammates.
+    private var pairName: String {
+        let others = model.others.filter { !$0.name.isEmpty }
+        return others.count == 1 ? firstName(others[0]) : "Teammates"
+    }
+
+    private func firstName(_ participant: CoreParticipant) -> String {
+        if let id = participant.userID, let teammate = model.teammate(id) { return teammate.firstName }
+        return participant.name.split(separator: " ").first.map(String.init) ?? participant.name
     }
 
     private func activeStatus(nobody: String) -> String {
@@ -335,8 +375,7 @@ private struct CallCard: View {
         Button(role: .destructive) { model.hangUp() } label: {
             Label(inRoom ? "Leave" : "Hang up", systemImage: "phone.down.fill")
         }
-        .buttonStyle(.borderedProminent)
-        .tint(.red)
+        .buttonStyle(HangUpButtonStyle())
     }
 
     private var inRoom: Bool {
@@ -360,11 +399,15 @@ private struct CallCard: View {
         }
     }
 
+    /// The small arrow in a tile's corner: which microphone or camera.
     private func deviceMenu(help: String, @ViewBuilder items: () -> some View) -> some View {
         Menu {
             items()
         } label: {
-            Image(systemName: "chevron.down").font(.caption2)
+            Image(systemName: "chevron.down")
+                .font(.caption2.weight(.semibold))
+                .frame(width: 22, height: 18)
+                .contentShape(Rectangle())
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -380,15 +423,6 @@ private struct CallCard: View {
                 Text(name)
             }
         }
-    }
-
-    private func toggle(_ image: String, on: Bool, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: image).frame(width: 22, height: 18)
-        }
-        .buttonStyle(.bordered)
-        .tint(on ? .accentColor : .secondary)
-        .help(help)
     }
 
     private func card(name: String, isRoom: Bool = false, status: String,
@@ -410,6 +444,66 @@ private struct CallCard: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+/// A call control: a big button with its icon and what it does, tinted
+/// while on, with a menu in its corner (which microphone or camera).
+private struct ControlTile<Menu: View>: View {
+    let title: String
+    let image: String
+    let on: Bool
+    let help: String
+    let action: () -> Void
+    @ViewBuilder let menu: () -> Menu
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: image)
+                    .font(.system(size: 17))
+                    .frame(height: 20)
+                Text(title)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(TileButtonStyle(on: on))
+        .help(help)
+        .overlay(alignment: .topTrailing) {
+            menu().padding(2)
+        }
+    }
+}
+
+private struct TileButtonStyle: ButtonStyle {
+    let on: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(on ? Color.accentColor : Color.primary)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(on ? AnyShapeStyle(Color.accentColor.opacity(0.16)) : AnyShapeStyle(.quaternary))
+            )
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+/// Hanging up: red across the card, whether or not the panel has focus
+/// (macOS greys out a prominent button in a window without it).
+private struct HangUpButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.medium))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 32)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.red))
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
 

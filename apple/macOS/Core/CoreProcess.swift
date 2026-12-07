@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import os
 
@@ -39,6 +40,11 @@ final class CoreProcess: @unchecked Sendable {
 
     var isRunning: Bool {
         lock.withLock { process?.isRunning == true && socket >= 0 }
+    }
+
+    /// hopp_core as macOS sees it, to hand it the focus.
+    var runningApplication: NSRunningApplication? {
+        lock.withLock { process.flatMap { NSRunningApplication(processIdentifier: $0.processIdentifier) } }
     }
 
     /// Starts hopp_core and connects to it; throws if either fails.

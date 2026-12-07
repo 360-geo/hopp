@@ -91,6 +91,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.poweringOff = true }
         }
+        // Cmd-Tab to Hopp (in the switcher by its Dock icon) while viewing a
+        // shared screen: that window is hopp_core's, so bring it forward.
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                // After whatever activated Hopp has shown its window.
+                DispatchQueue.main.async { self?.showSharedScreenIfNothingElse() }
+            }
+        }
         NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification, object: nil, queue: .main
         ) { [weak self] note in
@@ -117,6 +127,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if await !model.bringCoreWindowsToFront(), !flag { showPanel() }
         }
         return true
+    }
+
+    /// Hopp became the active app with none of its own windows to show, as
+    /// by Cmd-Tab: while a teammate's screen is shown, that's the window.
+    private func showSharedScreenIfNothingElse() {
+        guard NSApp.isActive, dockWanted.contains("viewer") else { return }
+        let ownWindowShown = panel?.isVisible == true
+            || windows.values.contains(where: \.isVisible)
+            || [incomingPanel, joinRequestsPanel, invitesPanel].contains { $0?.isKeyWindow == true }
+        guard !ownWindowShown else { return }
+        Task { await model.bringCoreWindowsToFront() }
     }
 
     /// Quitting hangs up: asks first during a call.
@@ -269,8 +290,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let file = URL(fileURLWithPath: folder).appendingPathComponent("panel.png")
                 try? image.representation(using: .png, properties: [:])?.write(to: file)
             }
-            panel?.orderOut(nil)
             model.showSampleMissedCalls(false)
+            // In a call: a teammate shares, then we do.
+            for (weShare, name) in [(false, "panel-viewing"), (true, "panel-sharing")] {
+                model.showSampleCall(weShare: weShare)
+                try? await Task.sleep(for: .seconds(1))
+                if let view = panel?.contentView, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                    view.cacheDisplay(in: view.bounds, to: image)
+                    let file = URL(fileURLWithPath: folder).appendingPathComponent("\(name).png")
+                    try? image.representation(using: .png, properties: [:])?.write(to: file)
+                }
+            }
+            model.showSampleCall(weShare: nil)
+            panel?.orderOut(nil)
         }
     }
     #endif
