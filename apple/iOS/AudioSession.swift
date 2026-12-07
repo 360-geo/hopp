@@ -1,7 +1,58 @@
 import AVFoundation
+import Observation
+
+/// Where a call sounds, with the microphone that goes with it: the iPhone
+/// (or wired headphones), its speaker, or a device such as AirPods or a car.
+struct AudioRoute: Hashable, Identifiable {
+    enum Kind: Hashable {
+        /// No override: the earpiece and the iPhone's microphone, or wired
+        /// headphones while they're in.
+        case builtIn
+        case speaker
+        /// A microphone the iPhone can use, with its output: AirPods,
+        /// Bluetooth hands-free, CarPlay, a headset.
+        case device
+    }
+
+    let kind: Kind
+    /// The device's input port, for a device.
+    let uid: String
+    /// What the menu shows: the device's own name.
+    let name: String
+    /// Under the call's button: short.
+    let caption: String
+    let systemImage: String
+    var id: String { uid }
+
+    static let iPhone = AudioRoute(kind: .builtIn, uid: "builtIn", name: "iPhone", caption: "iPhone", systemImage: "iphone")
+    static let speaker = AudioRoute(
+        kind: .speaker, uid: "speaker", name: "Speaker", caption: "Speaker", systemImage: "speaker.wave.2.fill"
+    )
+
+    /// Wired headphones without a microphone: in place of the iPhone.
+    static func headphones(_ output: AVAudioSessionPortDescription) -> AudioRoute {
+        AudioRoute(kind: .builtIn, uid: "builtIn", name: output.portName, caption: "Headphones", systemImage: "headphones")
+    }
+
+    static func device(_ port: AVAudioSessionPortDescription) -> AudioRoute {
+        let name = port.portName
+        let (caption, image): (String, String) = switch port.portType {
+        case .carAudio: ("CarPlay", "car.fill")
+        case .headsetMic: ("Headset", "headphones")
+        case .usbAudio: ("USB audio", "cable.connector")
+        default:
+            if name.contains("AirPods Max") { ("AirPods", "airpodsmax") }
+            else if name.contains("AirPods Pro") { ("AirPods", "airpodspro") }
+            else if name.contains("AirPods") { ("AirPods", "airpods") }
+            else { ("Bluetooth", "headphones") }
+        }
+        return AudioRoute(kind: .device, uid: port.uid, name: name, caption: caption, systemImage: image)
+    }
+}
 
 /// The audio session for calls: voice chat (echo cancellation), Bluetooth
-/// headsets and car kits allowed, earpiece unless the speaker is switched on.
+/// headsets and car kits allowed. The call sounds where `route` says: iOS
+/// picks a device that connects, and the user can pick another (`choose`).
 ///
 /// CallKit activates the session for a call (`activated`, `deactivated`);
 /// only when it refused the call does the app activate it itself
@@ -9,8 +60,15 @@ import AVFoundation
 /// sound, so the speaker switch works from the start. A teammate's call rings
 /// with the system's ringtone, through CallKit.
 @MainActor
+@Observable
 final class AudioSession {
-    private(set) var speakerOn = false
+    /// Where the call sounds now.
+    private(set) var route: AudioRoute = .iPhone
+    /// Where it can: the iPhone, its speaker, and the devices connected.
+    private(set) var routes: [AudioRoute] = [.iPhone, .speaker]
+    /// The user's pick, until a device connects: set again when the session
+    /// becomes active, and the speaker after a category change.
+    private var chosen: AudioRoute?
     private var active = false
     /// Activated by the app, not CallKit, so the app deactivates it too.
     private var ownSession = false
@@ -25,14 +83,12 @@ final class AudioSession {
     }
 
     init() {
-        // Setting the category again (as the call's audio does when it
-        // starts) can drop the speaker, though the switch still says on.
         NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
         ) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
-            guard raw.flatMap(AVAudioSession.RouteChangeReason.init) == .categoryChange else { return }
-            MainActor.assumeIsolated { self?.keepSpeaker() }
+            let reason = raw.flatMap(AVAudioSession.RouteChangeReason.init)
+            MainActor.assumeIsolated { self?.routeChanged(reason) }
         }
     }
 
@@ -44,6 +100,7 @@ final class AudioSession {
         } catch {
             print("audio session: setting up failed: \(error)")
         }
+        refresh()
     }
 
     /// Without CallKit: the app activates the session itself.
@@ -59,10 +116,10 @@ final class AudioSession {
         }
     }
 
-    /// The session is live: play what waits, keep the speaker as chosen.
+    /// The session is live: play what waits, sound where the user chose.
     func activated() {
         active = true
-        if speakerOn { setSpeaker(true) }
+        if let chosen { apply(chosen) } else { refresh() }
         if let wanted { start(wanted) }
     }
 
@@ -70,26 +127,107 @@ final class AudioSession {
     func deactivated() {
         active = false
         stopSound()
-        speakerOn = false
+        forgetChoice()
     }
 
     /// The call is over: stop sounds, and give the session back if it's ours.
     func callEnded() {
         stopSound()
-        speakerOn = false
+        forgetChoice()
         guard ownSession else { return }
         ownSession = false
         active = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
-    func setSpeaker(_ on: Bool) {
-        do {
-            try AVAudioSession.sharedInstance().overrideOutputAudioPort(on ? .speaker : .none)
-            speakerOn = on
-        } catch {
-            print("audio session: switching the speaker failed: \(error)")
+    /// Sounds the call through `route`, now or once the session is active.
+    func choose(_ route: AudioRoute) {
+        chosen = route
+        if active {
+            apply(route)
+        } else {
+            self.route = route
         }
+    }
+
+    private func apply(_ route: AudioRoute) {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            switch route.kind {
+            case .speaker:
+                try session.overrideOutputAudioPort(.speaker)
+            case .builtIn:
+                try session.overrideOutputAudioPort(.none)
+                try session.setPreferredInput(session.availableInputs?.first { $0.portType == .builtInMic })
+            case .device:
+                try session.overrideOutputAudioPort(.none)
+                try session.setPreferredInput(session.availableInputs?.first { $0.uid == route.uid })
+            }
+        } catch {
+            print("audio session: switching to \(route.name) failed: \(error)")
+        }
+        refresh()
+    }
+
+    /// The next call starts where iOS puts it.
+    private func forgetChoice() {
+        chosen = nil
+        try? AVAudioSession.sharedInstance().setPreferredInput(nil)
+        refresh()
+    }
+
+    private func routeChanged(_ reason: AVAudioSession.RouteChangeReason?) {
+        switch reason {
+        case .newDeviceAvailable?, .oldDeviceUnavailable?:
+            // AirPods in or out, the car on or off: iOS moved the call, as
+            // the user expects.
+            chosen = nil
+        case .categoryChange?:
+            // Setting the category again (as the call's audio does when it
+            // starts) drops the speaker.
+            if active, chosen?.kind == .speaker,
+               !AVAudioSession.sharedInstance().currentRoute.outputs.contains(where: { $0.portType == .builtInSpeaker }) {
+                apply(.speaker)
+                return
+            }
+        default:
+            break
+        }
+        refresh()
+    }
+
+    /// Reads where the call sounds, and where it can.
+    private func refresh() {
+        let session = AVAudioSession.sharedInstance()
+        let devices = (session.availableInputs ?? [])
+            .filter { $0.portType != .builtInMic }
+            .map(AudioRoute.device)
+        let current = session.currentRoute
+        let output = current.outputs.first
+        var builtIn = AudioRoute.iPhone
+        var now: AudioRoute
+        switch output?.portType {
+        case .builtInSpeaker?:
+            now = .speaker
+        case .builtInReceiver?, nil:
+            now = .iPhone
+        case .headphones?:
+            // A headset's microphone makes it a device; without one, the
+            // headphones stand in for the earpiece.
+            if let headset = devices.first(where: { $0.uid == current.inputs.first?.uid }) {
+                now = headset
+            } else {
+                builtIn = output.map(AudioRoute.headphones) ?? .iPhone
+                now = builtIn
+            }
+        default:
+            now = devices.first { $0.uid == current.inputs.first?.uid }
+                ?? devices.first { $0.name == output?.portName }
+                ?? .iPhone
+        }
+        routes = [builtIn, .speaker] + devices
+        // Before the session is active, the pick shows as made.
+        route = !active ? (chosen ?? now) : now
     }
 
     /// Plays `sound` over and over until `stopSound`, once the session is active.
@@ -120,14 +258,6 @@ final class AudioSession {
             playing = sound
         } catch {
             print("audio session: playing \(sound.rawValue) failed: \(error)")
-        }
-    }
-
-    private func keepSpeaker() {
-        guard active, speakerOn else { return }
-        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
-        if !outputs.contains(where: { $0.portType == .builtInSpeaker }) {
-            setSpeaker(true)
         }
     }
 

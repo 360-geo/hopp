@@ -25,7 +25,9 @@ final class AppModel {
     /// The others in the call, by name.
     private(set) var participants: [String] = []
     private(set) var callStartedAt: Date?
-    private(set) var speakerOn = false
+    /// Where the call sounds: the iPhone, its speaker, AirPods, the car.
+    var audioRoute: AudioRoute { audio.route }
+    var audioRoutes: [AudioRoute] { audio.routes }
     /// Our call on another device, which this one can take over.
     private(set) var callElsewhere: CallElsewhere?
     /// The team's rooms, with who's in them.
@@ -496,9 +498,8 @@ final class AppModel {
         if !callKit.setMuted(muted) { performSetMuted(muted) }
     }
 
-    func setSpeaker(_ on: Bool) {
-        audio.setSpeaker(on)
-        speakerOn = audio.speakerOn
+    func chooseAudioRoute(_ route: AudioRoute) {
+        audio.choose(route)
     }
 
     // MARK: CallKit asks
@@ -705,12 +706,10 @@ final class AppModel {
 
     func audioActivated() {
         audio.activated()
-        speakerOn = audio.speakerOn
     }
 
     func audioDeactivated() {
         audio.deactivated()
-        speakerOn = false
     }
 
     // MARK: Pushes
@@ -853,7 +852,6 @@ final class AppModel {
             }
             startMuted = false
             audio.callEnded()
-            speakerOn = false
             participants = []
             callStartedAt = nil
             joinRequests = []

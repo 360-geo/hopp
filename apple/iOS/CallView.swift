@@ -119,14 +119,14 @@ struct CallView: View {
                             label: "Camera",
                             tint: model.cameraOn ? .white : .gray,
                             foreground: model.cameraOn ? .black : .white) { model.toggleCamera() }
-                speaker
+                audioRoute
                 RoundButton(systemImage: "phone.down.fill", label: "End", tint: .red) { model.hangUp() }
             }
         case .outgoing, .asking, .connecting, .joiningRoom:
             // Mute and the speaker from the start: the call starts that way.
             HStack(spacing: 32) {
                 mute(model.startMuted)
-                speaker
+                audioRoute
                 RoundButton(systemImage: "phone.down.fill", label: "Cancel", tint: .red) { model.hangUp() }
             }
         case .idle:
@@ -141,11 +141,33 @@ struct CallView: View {
                     foreground: muted ? .black : .white) { model.setMuted(!muted) }
     }
 
-    private var speaker: some View {
-        RoundButton(systemImage: "speaker.wave.2.fill",
-                    label: "Speaker",
-                    tint: model.speakerOn ? .white : .gray,
-                    foreground: model.speakerOn ? .black : .white) { model.setSpeaker(!model.speakerOn) }
+    /// The speaker, on or off; with AirPods, a car or a headset connected, a
+    /// menu of where the call sounds.
+    @ViewBuilder private var audioRoute: some View {
+        let route = model.audioRoute
+        let away = route.kind != .builtIn
+        if model.audioRoutes.contains(where: { $0.kind == .device }) {
+            Menu {
+                Picker("Audio", selection: Binding(get: { route }, set: { model.chooseAudioRoute($0) })) {
+                    ForEach(model.audioRoutes) { option in
+                        Label(option.name, systemImage: option.systemImage).tag(option)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                RoundLabel(systemImage: route.systemImage, label: route.caption,
+                           tint: away ? .white : .gray, foreground: away ? .black : .white)
+            }
+            .accessibilityLabel("Audio: \(route.name)")
+        } else {
+            let speakerOn = route.kind == .speaker
+            RoundButton(systemImage: "speaker.wave.2.fill",
+                        label: "Speaker",
+                        tint: speakerOn ? .white : .gray,
+                        foreground: speakerOn ? .black : .white) {
+                model.chooseAudioRoute(speakerOn ? model.audioRoutes[0] : .speaker)
+            }
+        }
     }
 }
 
@@ -183,17 +205,29 @@ private struct RoundButton: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: systemImage)
-                    .font(.title2)
-                    .frame(width: 72, height: 72)
-                    .background(Circle().fill(tint))
-                    .foregroundStyle(foreground)
-                Text(label).font(.caption).foregroundStyle(.secondary)
-            }
+            RoundLabel(systemImage: systemImage, label: label, tint: tint, foreground: foreground)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+    }
+}
+
+/// A round button's look: an icon in a circle, its name below.
+private struct RoundLabel: View {
+    let systemImage: String
+    let label: String
+    let tint: Color
+    var foreground: Color = .white
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: systemImage)
+                .font(.title2)
+                .frame(width: 72, height: 72)
+                .background(Circle().fill(tint))
+                .foregroundStyle(foreground)
+            Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
     }
 }
 
