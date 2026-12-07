@@ -15,7 +15,8 @@ struct HoppMacApp: App {
 
 /// A menu bar app: the status item opens the panel with teammates and the
 /// call; an incoming call shows a panel of its own. The Dock icon shows only
-/// while a window wants it (Settings, a teammate's shared screen).
+/// while a window wants it (Settings, Permissions). hopp_core shows one of
+/// its own, as Hopp, while it shows a teammate's screen.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The app's delegate. Not `NSApp.delegate`: SwiftUI puts an object of
@@ -70,9 +71,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             cornerPanel(&invitesPanel, showing: !invites.isEmpty) { InvitesView() }
         }
-        model.onDockIconWanted = { [weak self] wanted in
-            self?.wantDockIcon(wanted, for: "viewer")
-        }
         model.onTrayDotChanged = { [weak self] dot in
             self?.showTrayDot(dot)
         }
@@ -91,16 +89,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.poweringOff = true }
         }
-        // Cmd-Tab to Hopp (in the switcher by its Dock icon) while viewing a
-        // shared screen: that window is hopp_core's, so bring it forward.
-        NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                // After whatever activated Hopp has shown its window.
-                DispatchQueue.main.async { self?.showSharedScreenIfNothingElse() }
-            }
-        }
         NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification, object: nil, queue: .main
         ) { [weak self] note in
@@ -116,8 +104,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if Permission.missingRequired { showPermissions() }
     }
 
-    /// Clicking the Dock icon (shown while viewing a shared screen) brings
-    /// hopp_core's windows back; without any, the panel.
+    /// Clicking the Dock icon during a call brings hopp_core's windows back;
+    /// without any, the panel.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard model.inCall else {
             if !flag { showPanel() }
@@ -127,17 +115,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if await !model.bringCoreWindowsToFront(), !flag { showPanel() }
         }
         return true
-    }
-
-    /// Hopp became the active app with none of its own windows to show, as
-    /// by Cmd-Tab: while a teammate's screen is shown, that's the window.
-    private func showSharedScreenIfNothingElse() {
-        guard NSApp.isActive, dockWanted.contains("viewer") else { return }
-        let ownWindowShown = panel?.isVisible == true
-            || windows.values.contains(where: \.isVisible)
-            || [incomingPanel, joinRequestsPanel, invitesPanel].contains { $0?.isKeyWindow == true }
-        guard !ownWindowShown else { return }
-        Task { await model.bringCoreWindowsToFront() }
     }
 
     /// Quitting hangs up: asks first during a call.

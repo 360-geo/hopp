@@ -66,6 +66,8 @@ pub mod utils {
 pub(crate) mod window {
     pub(crate) mod aspect_ratio;
     pub(crate) mod camera_window;
+    #[cfg(target_os = "macos")]
+    pub(crate) mod dock_icon;
     pub(crate) mod drawing_helpers;
     #[cfg(target_os = "macos")]
     pub(crate) mod drawing_status_item;
@@ -445,6 +447,10 @@ pub struct Application<'a> {
     screen_share_resolution: ScreenShareResolution,
     screen_share_picker_mode: ScreenSharePickerMode,
     remote_control_enabled: bool,
+    /// A teammate's shared screen is shown in its window.
+    viewing_shared_screen: bool,
+    /// The Dock icon shows while viewing a shared screen (Hopp's setting).
+    dock_icon_while_viewing: bool,
     clipboard_controller: Option<ClipboardController>,
     screen_selection: Option<ScreenSelectionState>,
     pending_overlay_repair: Option<MonitorId>,
@@ -543,6 +549,8 @@ impl<'a> Application<'a> {
             screen_share_resolution: ScreenShareResolution::P4K,
             screen_share_picker_mode: ScreenSharePickerMode::Screen,
             remote_control_enabled: true,
+            viewing_shared_screen: false,
+            dock_icon_while_viewing: true,
             clipboard_controller,
             screen_selection: None,
             pending_overlay_repair: None,
@@ -1090,12 +1098,26 @@ impl<'a> Application<'a> {
         if let Some(window) = &mut self.screensharing_window {
             window.hide();
             window.stop_redraw_thread();
-            if let Err(e) = self.socket.send(Message::ScreenShareWindowShown(false)) {
-                log::error!(
-                    "close_screensharing_window: Error sending ScreenShareWindowShown: {e:?}"
-                );
-            }
+            self.screen_share_window_shown(false);
         }
+    }
+
+    /// Tells Hopp, and puts hopp_core in the Dock and in Cmd-Tab while the
+    /// window is shown (`window::dock_icon`).
+    fn screen_share_window_shown(&mut self, shown: bool) {
+        if let Err(e) = self.socket.send(Message::ScreenShareWindowShown(shown)) {
+            log::error!("screen_share_window_shown: Error sending ScreenShareWindowShown: {e:?}");
+        }
+        self.viewing_shared_screen = shown;
+        self.update_dock_icon();
+    }
+
+    fn update_dock_icon(&self) {
+        #[cfg(target_os = "macos")]
+        window::dock_icon::show_in_dock(
+            self.viewing_shared_screen && self.dock_icon_while_viewing,
+            &self.event_loop_proxy,
+        );
     }
 
     fn close_drawing_window(&mut self) {
@@ -2326,6 +2348,11 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                 log::info!("user_event: SetTelemetryEnabled({enabled})");
                 sentry_utils::set_telemetry_enabled(enabled);
             }
+            UserEvent::SetDockIconWhileViewing(show) => {
+                log::info!("user_event: SetDockIconWhileViewing({show})");
+                self.dock_icon_while_viewing = show;
+                self.update_dock_icon();
+            }
             UserEvent::ToggleMic => {
                 log::info!("user_event: ToggleMic");
                 if let Some(room_service) = self.room_service.as_ref() {
@@ -2626,9 +2653,7 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                 }
                 self.set_screensharing_active(true);
                 if self.screensharing_window.is_some() {
-                    if let Err(e) = self.socket.send(Message::ScreenShareWindowShown(true)) {
-                        log::error!("user_event: Error sending ScreenShareWindowShown: {e:?}");
-                    }
+                    self.screen_share_window_shown(true);
                 }
             }
             UserEvent::CloseScreenShareWindow => {
@@ -3554,6 +3579,7 @@ pub enum UserEvent {
     SetScreenShareResolution(ScreenShareResolution),
     SetScreenSharePickerMode(ScreenSharePickerMode),
     SetTelemetryEnabled(bool),
+    SetDockIconWhileViewing(bool),
     CreateRoomResult(Result<Vec<socket_lib::CoreParticipantState>, String>),
     ExitRequested,
 }
@@ -3716,6 +3742,9 @@ impl RenderEventLoop {
                     }
                     Message::SetTelemetryEnabled(enabled) => {
                         UserEvent::SetTelemetryEnabled(enabled)
+                    }
+                    Message::SetDockIconWhileViewing(show) => {
+                        UserEvent::SetDockIconWhileViewing(show)
                     }
                     Message::SetAppVeilBundleIds(bundle_ids) => {
                         UserEvent::SetAppVeilBundleIds(bundle_ids)

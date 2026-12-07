@@ -126,8 +126,6 @@ final class MacModel {
     var onJoinRequestsChanged: (([JoinRequest]) -> Void)?
     /// Shows the invites into teammates' calls, or hides them (empty).
     var onInvitesChanged: (([Invite]) -> Void)?
-    /// The Dock icon: shown while viewing a teammate's screen, as Settings say.
-    var onDockIconWanted: ((Bool) -> Void)?
     /// The dot on the menu bar icon.
     var onTrayDotChanged: ((TrayDot?) -> Void)? {
         didSet { onTrayDotChanged?(trayDot) }
@@ -724,7 +722,6 @@ final class MacModel {
             inviting = []
             endCallActivity()
             hotKeys.unregisterAll()
-            onDockIconWanted?(false)
             Task { await refresh() }
             if before != .idle { updater.callEnded() }
         case .outgoing(_, let ringing):
@@ -904,8 +901,6 @@ final class MacModel {
             linkReceived(url, from: sender)
         case .drawingToggleRequested:
             core.send(.drawingEnabled(permanent: settings.sharerDrawPersist))
-        case .screenShareWindowShown(let shown):
-            onDockIconWanted?(shown && settings.showDockIconWhileViewing)
         case .microphoneAudioLevel(let level):
             micLevel = level
         case .exitRequested:
@@ -964,6 +959,7 @@ final class MacModel {
         var controllerDrawPersist: Bool
         var sharerDrawPersist: Bool
         var lastMode: StoredMode?
+        var dockIconWhileViewing: Bool
     }
 
     nonisolated static var transcriptionModel: URL {
@@ -996,7 +992,8 @@ final class MacModel {
             appVeil: s.appVeil.filter(\.enabled).map(\.bundleID),
             controllerDrawPersist: s.controllerDrawPersist,
             sharerDrawPersist: s.sharerDrawPersist,
-            lastMode: s.lastMode
+            lastMode: s.lastMode,
+            dockIconWhileViewing: s.showDockIconWhileViewing
         )
     }
 
@@ -1021,6 +1018,7 @@ final class MacModel {
         if changed(\.controllerDrawPersist) { core.send(.controllerDrawPersistChanged(now.controllerDrawPersist)) }
         if changed(\.sharerDrawPersist), old != nil { core.send(.sharerDrawPersistChanged(now.sharerDrawPersist)) }
         if changed(\.lastMode), let mode = now.lastMode { core.send(.lastModeChanged(mode)) }
+        if changed(\.dockIconWhileViewing) { core.send(.setDockIconWhileViewing(now.dockIconWhileViewing)) }
         lastCoreSettings = now
     }
 

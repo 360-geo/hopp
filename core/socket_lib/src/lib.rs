@@ -300,7 +300,7 @@ pub enum Message {
     /// with `DrawingEnabled`, which toggles drawing.
     DrawingToggleRequested,
     /// The window showing a teammate's shared screen opened or closed
-    /// (core → Hopp), which shows the Dock icon only while it's open.
+    /// (core → Hopp).
     ScreenShareWindowShown(bool),
     ExitRequested,
     /// Whether background noise is removed from the microphone.
@@ -309,6 +309,9 @@ pub enum Message {
     SetScreenSharePickerMode(ScreenSharePickerMode),
     SetAppVeilBundleIds(Vec<String>),
     SetTelemetryEnabled(bool),
+    /// Whether hopp_core shows a Dock icon, and so is in Cmd-Tab, while a
+    /// teammate's shared screen is shown (Hopp → core).
+    SetDockIconWhileViewing(bool),
     /// Microphone RMS level in [0.0, 1.0], emitted ~1 Hz from core capturer.
     MicrophoneAudioLevel(f32),
 }

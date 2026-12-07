@@ -33,6 +33,9 @@ enum CoreMessage {
     /// The answer to `queryPreferredCamera`.
     case preferredCamera(String?)
     case setNoiseSuppression(Bool)
+    /// Whether hopp_core shows a Dock icon, and so is in Cmd-Tab, while a
+    /// teammate's shared screen is shown.
+    case setDockIconWhileViewing(Bool)
     case setAutoMicVolume(Bool)
     case setWebcamPreview(Bool)
     case setShareSystemAudio(Bool)
@@ -216,6 +219,7 @@ extension CoreMessage {
         case .stopCamera: value = "StopCamera"
         case .preferredCamera(let name): value = ["PreferredCamera": Self.nullable(name)]
         case .setNoiseSuppression(let on): value = ["SetNoiseSuppression": on]
+        case .setDockIconWhileViewing(let on): value = ["SetDockIconWhileViewing": on]
         case .setAutoMicVolume(let on): value = ["SetAutoMicVolume": on]
         case .setWebcamPreview(let on): value = ["SetWebcamPreview": on]
         case .setShareSystemAudio(let on): value = ["SetShareSystemAudio": on]
