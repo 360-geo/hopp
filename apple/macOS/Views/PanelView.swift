@@ -507,6 +507,24 @@ private struct HangUpButtonStyle: ButtonStyle {
     }
 }
 
+/// Answering, declining or letting someone in: a solid green or red button,
+/// whether or not the popup has focus (macOS greys out a prominent button in
+/// a window without it, and these popups never take focus).
+struct CallActionButtonStyle: ButtonStyle {
+    let color: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 7).fill(color))
+            .contentShape(RoundedRectangle(cornerRadius: 7))
+            .opacity(configuration.isPressed ? 0.75 : 1)
+    }
+}
+
 /// How loud the microphone is: a thin bar that grows with the voice.
 private struct LevelMeter: View {
     let level: Float
@@ -1084,8 +1102,7 @@ struct JoinRequestView: View {
             Button("Not now") { model.answer(request, letIn: false) }
                 .buttonStyle(.bordered)
             Button("Let in") { model.answer(request, letIn: true) }
-                .buttonStyle(.borderedProminent)
-                .tint(.green)
+                .buttonStyle(CallActionButtonStyle(color: .green))
                 .keyboardShortcut(.defaultAction)
         }
     }
@@ -1137,8 +1154,7 @@ struct InviteView: View {
             } label: {
                 Image(systemName: "phone.fill").frame(width: 20, height: 18)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.green)
+            .buttonStyle(CallActionButtonStyle(color: .green))
             .help("Join")
             .keyboardShortcut(.defaultAction)
         }
@@ -1179,16 +1195,14 @@ struct IncomingCallView: View {
             } label: {
                 Image(systemName: "phone.down.fill").frame(width: 20, height: 18)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.red)
+            .buttonStyle(CallActionButtonStyle(color: .red))
             .help("Decline")
             Button {
                 model.accept()
             } label: {
                 Image(systemName: "phone.fill").frame(width: 20, height: 18)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.green)
+            .buttonStyle(CallActionButtonStyle(color: .green))
             .help("Answer")
             .keyboardShortcut(.defaultAction)
         }
