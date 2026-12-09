@@ -1108,7 +1108,11 @@ impl<'a> Application<'a> {
         if let Err(e) = self.socket.send(Message::ScreenShareWindowShown(shown)) {
             log::error!("screen_share_window_shown: Error sending ScreenShareWindowShown: {e:?}");
         }
-        self.viewing_shared_screen = shown;
+        self.set_viewing_shared_screen(shown);
+    }
+
+    fn set_viewing_shared_screen(&mut self, viewing: bool) {
+        self.viewing_shared_screen = viewing;
         self.update_dock_icon();
     }
 
@@ -2610,6 +2614,10 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                 if let Some(room_service) = self.room_service.as_ref() {
                     room_service.send_participants_snapshot();
                 }
+                // Into the Dock before the window takes focus: macOS files an
+                // app that is activated as an accessory and turns Regular
+                // after at the end of the Cmd-Tab list, behind every app.
+                self.set_viewing_shared_screen(true);
                 if let Some(screensharing_window) = &mut self.screensharing_window {
                     let redraw_rx = redraw_rx.and_then(|arc| arc.lock().ok()?.take());
                     if let (Some((rx, tx)), Some(buffer)) = (redraw_rx.zip(redraw_tx), buffer) {
@@ -2654,6 +2662,8 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                 self.set_screensharing_active(true);
                 if self.screensharing_window.is_some() {
                     self.screen_share_window_shown(true);
+                } else {
+                    self.set_viewing_shared_screen(false);
                 }
             }
             UserEvent::CloseScreenShareWindow => {
@@ -3039,6 +3049,7 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
         // Route to screensharing window if it matches
         if let Some(screen_sharing_window) = &mut self.screensharing_window {
             if screen_sharing_window.window_id() == window_id {
+                let closed = matches!(event, WindowEvent::CloseRequested);
                 let input_events = screen_sharing_window.handle_window_event(event);
                 for event in input_events {
                     if let Some(rs) = &self.room_service {
@@ -3156,6 +3167,11 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                             }
                         }
                     }
+                }
+                // Closed with its close button: it hid itself, so out of the
+                // Dock and Cmd-Tab with it.
+                if closed {
+                    self.screen_share_window_shown(false);
                 }
                 return;
             }
