@@ -79,9 +79,9 @@ impl CaptureProcessing {
 }
 
 /// The rest of the microphone processing, after echo cancellation: noise
-/// suppression. There's no digital gain control: automatic microphone volume
-/// (`super::auto_volume`) sets the level with the macOS input volume, and a
-/// second controller after it only made the level pump.
+/// suppression. The level is set after it, by automatic microphone level
+/// (`super::auto_gain`), the only gain control: two controllers working
+/// against each other made the level pump.
 ///
 /// Noise suppression is DeepFilterNet (`Standard` and `High` differ in how
 /// much noise they may remove), or WebRTC's own suppressor if the model

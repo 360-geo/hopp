@@ -1,10 +1,9 @@
 pub mod audio {
-    pub mod auto_volume;
+    pub mod auto_gain;
     pub mod capturer;
     pub mod core_audio;
     pub mod denoiser;
     pub mod device_monitor;
-    pub mod input_volume;
     pub mod mixer;
     pub mod player;
     pub mod processing;
@@ -1648,7 +1647,11 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                         sample_rate,
                         sample_rx,
                         audio_processor: processor,
-                        noise_suppression: self.noise_suppression.clone(),
+                        mic_controls: livekit::audio::MicControls {
+                            noise_suppression: self.noise_suppression.clone(),
+                            auto_gain: self.audio_capturer.auto_gain_enabled(),
+                            microphone_generation: self.audio_capturer.microphone_generation(),
+                        },
                         start_mic_on_call,
                         start_camera_on_call,
                     }) {
@@ -2755,23 +2758,7 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
             }
             UserEvent::SetAutoMicVolume(enabled) => {
                 log::info!("user_event: SetAutoMicVolume({enabled})");
-                self.audio_capturer.set_auto_volume(enabled);
-            }
-            UserEvent::AdjustMicVolume(step) => {
-                if self.audio_capturer.is_capturing() && self.audio_capturer.auto_volume_enabled() {
-                    let device = self.audio_capturer.volume_device_name();
-                    match audio::input_volume::adjust_input_volume(device.as_deref(), step.change_db)
-                    {
-                        Ok(Some((before, after))) => log::info!(
-                            "Auto mic volume: {:+.0} dB on {device:?}, {before:.2} -> {after:.2} ({}, speech {:.1} dBFS)",
-                            step.change_db,
-                            step.reason,
-                            step.speech_dbfs,
-                        ),
-                        Ok(None) => log::debug!("Auto mic volume: {device:?} is at its limit"),
-                        Err(e) => log::debug!("Auto mic volume: {e}"),
-                    }
-                }
+                self.audio_capturer.set_auto_gain(enabled);
             }
             UserEvent::DefaultInputDeviceChanged => {
                 self.audio_capturer.handle_default_device_changed(false);
@@ -3587,8 +3574,6 @@ pub enum UserEvent {
         url: String,
         sender_name: String,
     },
-    /// Automatic mic volume asks to move the microphone's input volume.
-    AdjustMicVolume(audio::auto_volume::VolumeStep),
     DefaultInputDeviceChanged,
     AudioCaptureError,
     SetNoiseSuppression(bool),

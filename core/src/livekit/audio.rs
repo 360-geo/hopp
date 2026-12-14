@@ -4,16 +4,15 @@ use livekit::webrtc::audio_frame::AudioFrame;
 use livekit::webrtc::audio_source::native::NativeAudioSource;
 use livekit::webrtc::prelude::{AudioSourceOptions, RtcAudioSource};
 use livekit::Room;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::runtime::Handle as TokioHandle;
 use tokio::sync::mpsc;
 use tokio_stream::StreamExt;
 
-use crate::audio::auto_volume::{self, AutoVolume};
+use crate::audio::auto_gain::{self, AutoGain};
 use crate::audio::mixer::{AudioSource, MixerHandle, SharedProcessor, MIXER_SAMPLE_RATE};
-use crate::UserEvent;
 
 pub const LIVEKIT_SAMPLE_RATE: u32 = MIXER_SAMPLE_RATE;
 const AUDIO_MAX_BITRATE: u64 = 48_000;
@@ -26,6 +25,17 @@ const PLAYBACK_STATS_INTERVAL: Duration = Duration::from_secs(10);
 const SENT_LEVEL_INTERVAL: Duration = Duration::from_secs(10);
 /// Outgoing frames louder than this count as speech in the level log.
 const SPEECH_THRESHOLD_DBFS: f64 = -50.0;
+
+/// Microphone settings the call's audio task reads while it runs.
+#[derive(Clone)]
+pub struct MicControls {
+    pub noise_suppression: Arc<AtomicBool>,
+    /// Automatic microphone level (Settings > Audio).
+    pub auto_gain: Arc<AtomicBool>,
+    /// Goes up each time capture starts on a microphone, so the audio task
+    /// knows when another one took over.
+    pub microphone_generation: Arc<AtomicU64>,
+}
 
 pub struct AudioPublisher {
     audio_track: LocalAudioTrack,
@@ -41,8 +51,7 @@ impl AudioPublisher {
         sample_rx: mpsc::UnboundedReceiver<Vec<i16>>,
         processor: SharedProcessor,
         audio_handle: &TokioHandle,
-        noise_suppression: Arc<AtomicBool>,
-        event_loop_proxy: winit::event_loop::EventLoopProxy<UserEvent>,
+        mic_controls: MicControls,
     ) -> Result<Self, String> {
         let audio_source_options = AudioSourceOptions {
             echo_cancellation: false,
@@ -84,9 +93,8 @@ impl AudioPublisher {
             native_source,
             sample_rate,
             processor,
-            noise_suppression,
+            mic_controls,
             muted.clone(),
-            event_loop_proxy,
         ));
 
         log::info!("AudioPublisher: audio track published ({}Hz)", sample_rate,);
@@ -124,15 +132,15 @@ async fn process_audio_samples(
     audio_source: NativeAudioSource,
     sample_rate: u32,
     processor: SharedProcessor,
-    noise_suppression: Arc<AtomicBool>,
+    mic_controls: MicControls,
     muted: Arc<AtomicBool>,
-    event_loop_proxy: winit::event_loop::EventLoopProxy<UserEvent>,
 ) {
     // Noise suppression runs here, not under the processor's lock: the
     // speaker output takes that lock, and must not wait on the model.
     let mut cleanup = crate::audio::processing::CaptureCleanup::new();
     // Judges the processed mic, so it only reacts to the user's own speech.
-    let mut auto_volume = AutoVolume::default();
+    let mut auto_gain = AutoGain::default();
+    let mut microphone_generation = mic_controls.microphone_generation.load(Ordering::Relaxed);
     assert_eq!(
         sample_rate, MIXER_SAMPLE_RATE,
         "Mic capture sample rate must match APM rate"
@@ -187,19 +195,39 @@ async fn process_audio_samples(
         while buffer.len() >= samples_per_unit {
             chunk.copy_from_slice(&buffer[..samples_per_unit]);
             buffer.drain(..samples_per_unit);
-            let raw_clipped = auto_volume::is_clipped(&chunk);
+            let raw_clipped = auto_gain::is_clipped(&chunk);
             let far_end_active = {
                 let mut processor = processor.lock();
                 processor.cancel_echo(&mut chunk);
                 processor.far_end_recently_active()
             };
-            cleanup.process(&mut chunk, noise_suppression.load(Ordering::Relaxed));
-            sent_level.record(&chunk);
-            if !muted.load(Ordering::Relaxed) {
-                crate::transcription::transcriber::feed_local(&chunk);
-                if let Some(step) = auto_volume.push_frame(&chunk, raw_clipped, far_end_active) {
-                    let _ = event_loop_proxy.send_event(UserEvent::AdjustMicVolume(step));
+            let suppressing_noise = mic_controls.noise_suppression.load(Ordering::Relaxed);
+            cleanup.process(&mut chunk, suppressing_noise);
+
+            let generation = mic_controls.microphone_generation.load(Ordering::Relaxed);
+            if generation != microphone_generation {
+                microphone_generation = generation;
+                auto_gain.microphone_switched();
+                log::info!("Auto mic gain: another microphone, settling again");
+            }
+            let muted = muted.load(Ordering::Relaxed);
+            if !mic_controls.auto_gain.load(Ordering::Relaxed) {
+                auto_gain.turn_off();
+            } else if !muted {
+                if let Some(change) = auto_gain.measure(&chunk, far_end_active, suppressing_noise) {
+                    log::info!(
+                        "Auto mic gain: {:+.1} dB ({}, speech {:.1} dBFS before it)",
+                        change.gain_db,
+                        change.reason,
+                        change.speech_dbfs,
+                    );
                 }
+            }
+            let limited = auto_gain.apply(&mut chunk);
+
+            sent_level.record(&chunk, auto_gain.applied_db(), limited, raw_clipped);
+            if !muted {
+                crate::transcription::transcriber::feed_local(&chunk);
             }
             capture_frame(&audio_source, &chunk, samples_per_unit, sample_rate).await;
         }
@@ -209,12 +237,14 @@ async fn process_audio_samples(
 }
 
 /// Tracks how loud the outgoing mic audio is after processing, to compare
-/// against other apps (and check that automatic mic volume does its job).
+/// against other apps (and check that automatic mic level does its job).
 struct SentLevel {
     frames: u32,
     speech_frames: u32,
     speech_dbfs_sum: f64,
     peak_dbfs: f64,
+    limited_frames: u32,
+    raw_clipped_frames: u32,
     last_log: Instant,
 }
 
@@ -225,15 +255,19 @@ impl SentLevel {
             speech_frames: 0,
             speech_dbfs_sum: 0.0,
             peak_dbfs: f64::NEG_INFINITY,
+            limited_frames: 0,
+            raw_clipped_frames: 0,
             last_log: Instant::now(),
         }
     }
 
-    fn record(&mut self, frame: &[i16]) {
+    fn record(&mut self, frame: &[i16], gain_db: f32, limited: bool, raw_clipped: bool) {
         let mean_square =
             frame.iter().map(|&s| (s as f64).powi(2)).sum::<f64>() / frame.len().max(1) as f64;
         let dbfs = 10.0 * (mean_square / (i16::MAX as f64).powi(2)).max(1e-12).log10();
         self.frames += 1;
+        self.limited_frames += limited as u32;
+        self.raw_clipped_frames += raw_clipped as u32;
         if dbfs > SPEECH_THRESHOLD_DBFS {
             self.speech_frames += 1;
             self.speech_dbfs_sum += dbfs;
@@ -242,10 +276,13 @@ impl SentLevel {
         if self.last_log.elapsed() >= SENT_LEVEL_INTERVAL {
             if self.speech_frames > 0 {
                 log::info!(
-                    "Mic sent: speech {:.1} dBFS avg, {:.1} dBFS peak, active {}%",
+                    "Mic sent: speech {:.1} dBFS avg, {:.1} dBFS peak, active {}%, gain {:+.1} dB, limited {} frames, mic clipped {} frames",
                     self.speech_dbfs_sum / self.speech_frames as f64,
                     self.peak_dbfs,
                     self.speech_frames * 100 / self.frames,
+                    gain_db,
+                    self.limited_frames,
+                    self.raw_clipped_frames,
                 );
             } else {
                 log::info!(

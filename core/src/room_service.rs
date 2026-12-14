@@ -146,8 +146,9 @@ pub struct CreateRoomParams {
     pub sample_rate: u32,
     pub sample_rx: mpsc::UnboundedReceiver<Vec<i16>>,
     pub audio_processor: SharedProcessor,
-    /// Whether noise suppression is on, read by the mic thread.
-    pub noise_suppression: Arc<std::sync::atomic::AtomicBool>,
+    /// Noise suppression, automatic level and microphone switches, read by
+    /// the mic thread.
+    pub mic_controls: crate::livekit::audio::MicControls,
     pub start_mic_on_call: bool,
     pub start_camera_on_call: bool,
 }
@@ -1000,7 +1001,7 @@ async fn room_service_commands(
                 sample_rate,
                 sample_rx,
                 audio_processor,
-                noise_suppression,
+                mic_controls,
                 start_mic_on_call,
                 start_camera_on_call,
             }) => {
@@ -1036,8 +1037,7 @@ async fn room_service_commands(
                         sample_rx,
                         audio_processor,
                         &audio_handle,
-                        noise_suppression,
-                        event_loop_proxy.clone(),
+                        mic_controls,
                     )
                     .await
                     .map_err(|e| e.to_string())?;

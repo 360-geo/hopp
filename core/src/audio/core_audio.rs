@@ -1,6 +1,6 @@
-//! Small CoreAudio helpers for audio devices by name, as cpal reports them:
-//! finding a device, reading and setting its properties, and telling whether
-//! an output is headphones.
+//! Small CoreAudio helpers for output devices by name, as cpal reports them:
+//! finding a device, reading its properties, and telling whether it is
+//! headphones.
 
 /// Whether the output named `output_device` (the system default output when
 /// `None`) is headphones: Bluetooth (AirPods and the like), the headphone
@@ -23,33 +23,17 @@ pub(crate) mod macos {
         kAudioDevicePropertyDataSource, kAudioDevicePropertyStreams,
         kAudioDevicePropertyTransportType, kAudioDeviceTransportTypeBluetooth,
         kAudioDeviceTransportTypeBluetoothLE, kAudioDeviceTransportTypeBuiltIn,
-        kAudioDeviceTransportTypeUSB, kAudioHardwarePropertyDefaultInputDevice,
-        kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices,
-        kAudioObjectPropertyElementMain, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal,
-        kAudioObjectPropertyScopeInput, kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject,
+        kAudioDeviceTransportTypeUSB, kAudioHardwarePropertyDefaultOutputDevice,
+        kAudioHardwarePropertyDevices, kAudioObjectPropertyElementMain, kAudioObjectPropertyName,
+        kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject,
         AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID,
-        AudioObjectPropertyAddress, AudioObjectSetPropertyData,
+        AudioObjectPropertyAddress,
     };
     use std::ffi::c_void;
     use std::ptr::{self, NonNull};
 
     /// The built-in output's data source when headphones are plugged in.
     const DATA_SOURCE_HEADPHONES: u32 = u32::from_be_bytes(*b"hdpn");
-
-    #[derive(Clone, Copy)]
-    pub enum Direction {
-        Input,
-        Output,
-    }
-
-    impl Direction {
-        pub fn scope(self) -> u32 {
-            match self {
-                Direction::Input => kAudioObjectPropertyScopeInput,
-                Direction::Output => kAudioObjectPropertyScopeOutput,
-            }
-        }
-    }
 
     pub fn address(selector: u32, scope: u32, element: u32) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress {
@@ -88,24 +72,6 @@ pub(crate) mod macos {
         (status == 0).then_some(value)
     }
 
-    pub fn write_f32(
-        object: AudioObjectID,
-        address: AudioObjectPropertyAddress,
-        mut value: f32,
-    ) -> bool {
-        let status = unsafe {
-            AudioObjectSetPropertyData(
-                object,
-                NonNull::from(&address),
-                0,
-                ptr::null(),
-                std::mem::size_of::<f32>() as u32,
-                NonNull::from(&mut value).cast::<c_void>(),
-            )
-        };
-        status == 0
-    }
-
     fn data_size(object: AudioObjectID, address: AudioObjectPropertyAddress) -> u32 {
         let mut size = 0u32;
         let status = unsafe {
@@ -124,14 +90,10 @@ pub(crate) mod macos {
         }
     }
 
-    fn default_device(direction: Direction) -> Option<AudioObjectID> {
-        let selector = match direction {
-            Direction::Input => kAudioHardwarePropertyDefaultInputDevice,
-            Direction::Output => kAudioHardwarePropertyDefaultOutputDevice,
-        };
+    fn default_output() -> Option<AudioObjectID> {
         read(
             kAudioObjectSystemObject as AudioObjectID,
-            global(selector),
+            global(kAudioHardwarePropertyDefaultOutputDevice),
             0u32,
         )
         .filter(|&id| id != 0)
@@ -163,10 +125,10 @@ pub(crate) mod macos {
         devices
     }
 
-    fn has_streams(device: AudioObjectID, direction: Direction) -> bool {
+    fn has_output_streams(device: AudioObjectID) -> bool {
         let streams = address(
             kAudioDevicePropertyStreams,
-            direction.scope(),
+            kAudioObjectPropertyScopeOutput,
             kAudioObjectPropertyElementMain,
         );
         data_size(device, streams) > 0
@@ -181,22 +143,19 @@ pub(crate) mod macos {
         Some(unsafe { CFString::wrap_under_create_rule(raw) }.to_string())
     }
 
-    /// The device named `name` that has `direction` streams, or the system
-    /// default for `direction` when `name` is `None`.
-    pub fn find_device(name: Option<&str>, direction: Direction) -> Option<AudioObjectID> {
+    /// The output named `name`, or the system default output when `name` is `None`.
+    pub fn find_output(name: Option<&str>) -> Option<AudioObjectID> {
         match name {
-            None => default_device(direction),
+            None => default_output(),
             Some(name) => all_devices().into_iter().find(|&device| {
-                has_streams(device, direction) && device_name(device).as_deref() == Some(name)
+                has_output_streams(device) && device_name(device).as_deref() == Some(name)
             }),
         }
     }
 
     pub fn output_is_headphones(output_device: Option<&str>) -> bool {
         // A picked output that's gone falls back to the default, as playback does.
-        let Some(device) = find_device(output_device, Direction::Output)
-            .or_else(|| default_device(Direction::Output))
-        else {
+        let Some(device) = find_output(output_device).or_else(default_output) else {
             return false;
         };
         let transport = read(device, global(kAudioDevicePropertyTransportType), 0u32);
@@ -234,7 +193,7 @@ mod tests {
     #[test]
     #[ignore]
     fn reads_the_default_output_route() {
-        let device = super::macos::find_device(None, super::macos::Direction::Output);
+        let device = super::macos::find_output(None);
         let name = device.and_then(super::macos::device_name);
         println!(
             "default output {name:?}, headphones: {}",
