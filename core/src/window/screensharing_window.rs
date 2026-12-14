@@ -1241,7 +1241,10 @@ impl ScreensharingWindow {
                         );
                         input_events
                             .push(ScreenShareInputEvent::DrawAddPoint { x: pct_x, y: pct_y });
-                    } else {
+                    } else if self.window.has_focus() {
+                        // macOS reports moves over a window in the background
+                        // too; the sharer should only see this cursor while
+                        // the viewer is actually working in the shared screen.
                         input_events
                             .push(ScreenShareInputEvent::CursorMoved { x: pct_x, y: pct_y });
                     }
