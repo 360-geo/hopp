@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -146,9 +147,8 @@ pub struct CreateRoomParams {
     pub sample_rate: u32,
     pub sample_rx: mpsc::UnboundedReceiver<Vec<i16>>,
     pub audio_processor: SharedProcessor,
-    /// Noise suppression, automatic level and microphone switches, read by
-    /// the mic thread.
-    pub mic_controls: crate::livekit::audio::MicControls,
+    /// Noise suppression on or off, read by the mic thread.
+    pub noise_suppression: Arc<AtomicBool>,
     pub start_mic_on_call: bool,
     pub start_camera_on_call: bool,
 }
@@ -1001,7 +1001,7 @@ async fn room_service_commands(
                 sample_rate,
                 sample_rx,
                 audio_processor,
-                mic_controls,
+                noise_suppression,
                 start_mic_on_call,
                 start_camera_on_call,
             }) => {
@@ -1037,7 +1037,7 @@ async fn room_service_commands(
                         sample_rx,
                         audio_processor,
                         &audio_handle,
-                        mic_controls,
+                        noise_suppression,
                     )
                     .await
                     .map_err(|e| e.to_string())?;

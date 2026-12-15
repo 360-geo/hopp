@@ -1,5 +1,3 @@
-use std::time::{Duration, Instant};
-
 use livekit::webrtc::native::apm::AudioProcessingModule;
 
 use super::denoiser::Denoiser;
@@ -14,20 +12,11 @@ const STREAM_DELAY_MS: i32 = 50;
 /// dropping out.
 const ATTEN_LIM_DB: f32 = 40.0;
 
-/// Played audio louder than this (RMS, about -50 dBFS) is the other side talking.
-const FAR_END_ACTIVE_RMS: f64 = 104.0;
-/// How long after the speakers play the mic may still pick it up: the
-/// output and input latency plus the room's echo.
-const ECHO_TAIL: Duration = Duration::from_millis(300);
-
 /// Echo cancellation for the microphone, shared with the speaker output, which
 /// feeds it what's played. Kept apart from the rest of the processing so the
 /// output callback never waits on noise suppression.
 pub struct CaptureProcessing {
     echo: AudioProcessingModule,
-    /// When the speakers last played the other side, so automatic microphone
-    /// volume can leave out what the mic hears then.
-    far_end_last_active: Option<Instant>,
 }
 
 impl Default for CaptureProcessing {
@@ -42,19 +31,11 @@ impl CaptureProcessing {
         if let Err(e) = echo.set_stream_delay_ms(STREAM_DELAY_MS) {
             log::warn!("CaptureProcessing: failed to set stream delay: {e:?}");
         }
-        Self {
-            echo,
-            far_end_last_active: None,
-        }
+        Self { echo }
     }
 
     /// Feeds one 10 ms mono frame of what the speakers play, for echo cancellation.
     pub fn process_reverse(&mut self, played: &[i16]) {
-        let mean_square =
-            played.iter().map(|&s| (s as f64).powi(2)).sum::<f64>() / played.len().max(1) as f64;
-        if mean_square > FAR_END_ACTIVE_RMS * FAR_END_ACTIVE_RMS {
-            self.far_end_last_active = Some(Instant::now());
-        }
         let mut played = played.to_vec();
         let _ = self.echo.process_reverse_stream(
             &mut played,
@@ -69,19 +50,11 @@ impl CaptureProcessing {
             self.echo
                 .process_stream(frame, MIXER_SAMPLE_RATE as i32, MIXER_NUM_CHANNELS as i32);
     }
-
-    /// Whether the speakers played the other side recently enough that the
-    /// mic may still be picking it up.
-    pub fn far_end_recently_active(&self) -> bool {
-        self.far_end_last_active
-            .is_some_and(|played| played.elapsed() < ECHO_TAIL)
-    }
 }
 
 /// The rest of the microphone processing, after echo cancellation: noise
-/// suppression. The level is set after it, by automatic microphone level
-/// (`super::auto_gain`), the only gain control: two controllers working
-/// against each other made the level pump.
+/// suppression. Nothing changes the level: the user's microphone and its
+/// macOS input volume set it, as in other call apps.
 ///
 /// Noise suppression is DeepFilterNet (`Standard` and `High` differ in how
 /// much noise they may remove), or WebRTC's own suppressor if the model
@@ -284,20 +257,5 @@ mod tests {
             pause_on < pause_off,
             "expected the pauses to get quieter: {pause_on:.1} vs {pause_off:.1} dBFS"
         );
-    }
-
-    #[test]
-    fn knows_when_the_other_side_just_played() {
-        let mut processing = CaptureProcessing::new();
-        assert!(!processing.far_end_recently_active());
-        processing.process_reverse(&[0; FRAME_LEN]);
-        assert!(!processing.far_end_recently_active());
-        let voice: Vec<i16> = (0..FRAME_LEN)
-            .map(|i| ((i as f64 * 0.1).sin() * 3000.0) as i16)
-            .collect();
-        processing.process_reverse(&voice);
-        assert!(processing.far_end_recently_active());
-        processing.far_end_last_active = Some(Instant::now() - ECHO_TAIL);
-        assert!(!processing.far_end_recently_active());
     }
 }

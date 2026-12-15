@@ -951,7 +951,6 @@ final class MacModel {
         var transcription: TranscriptionSettings?
         var shareSystemAudio: Bool
         var webcamPreview: Bool
-        var autoMicVolume: Bool
         var audioOutput: String?
         var resolution: ScreenShareResolution
         var pickerMode: ScreenSharePickerMode
@@ -985,7 +984,6 @@ final class MacModel {
             transcription: transcription,
             shareSystemAudio: s.shareSystemAudio,
             webcamPreview: s.webcamPreview,
-            autoMicVolume: s.autoMicVolume,
             audioOutput: s.audioOutput,
             resolution: s.screenShareResolution,
             pickerMode: s.screenSharePickerMode,
@@ -1010,7 +1008,6 @@ final class MacModel {
         if changed(\.transcription) { core.send(.setTranscription(now.transcription)) }
         if changed(\.shareSystemAudio) { core.send(.setShareSystemAudio(now.shareSystemAudio)) }
         if changed(\.webcamPreview) { core.send(.setWebcamPreview(now.webcamPreview)) }
-        if changed(\.autoMicVolume) { core.send(.setAutoMicVolume(now.autoMicVolume)) }
         if changed(\.audioOutput) { core.send(.setAudioOutput(now.audioOutput)) }
         if changed(\.resolution) { core.send(.setScreenShareResolution(now.resolution)) }
         if changed(\.pickerMode) { core.send(.setScreenSharePickerMode(now.pickerMode)) }

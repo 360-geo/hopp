@@ -262,7 +262,6 @@ private struct AudioSettings: View {
                         Text(microphones.contains { $0.name == name } ? name : "\(name) (unavailable)").tag("device:\(name)")
                     }
                 }
-                Toggle("Adjust my microphone volume automatically", isOn: $settings.autoMicVolume)
                 Toggle("Suppress my background noise", isOn: $settings.noiseSuppression)
                 Toggle("Start calls muted", isOn: Binding(
                     get: { !settings.startMicOnCall },

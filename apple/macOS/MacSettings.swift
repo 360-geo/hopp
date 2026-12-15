@@ -25,7 +25,6 @@ final class MacSettings {
     var lastUsedMicrophone: String? { didSet { save(lastUsedMicrophone, "lastUsedMicrophone") } }
     /// The speakers or headphones; nil follows the system default.
     var audioOutput: String? { didSet { save(audioOutput, "audioOutput") } }
-    var autoMicVolume: Bool { didSet { save(autoMicVolume, "autoMicVolume") } }
     var noiseSuppression: Bool { didSet { save(noiseSuppression, "noiseSuppression") } }
 
     // Camera
@@ -91,7 +90,6 @@ final class MacSettings {
         useLastUsedMicrophone = d.bool(forKey: "useLastUsedMicrophone")
         lastUsedMicrophone = d.string(forKey: "lastUsedMicrophone")
         audioOutput = d.string(forKey: "audioOutput")
-        autoMicVolume = d.object(forKey: "autoMicVolume") as? Bool ?? true
         noiseSuppression = d.object(forKey: "noiseSuppression") as? Bool ?? true
         webcamPreview = d.object(forKey: "webcamPreview") as? Bool ?? true
         lastUsedCamera = d.string(forKey: "lastUsedCamera")
@@ -178,7 +176,6 @@ final class MacSettings {
         copy(settings["default_mic"], to: "microphone")
         copy(settings["use_last_used_mic"], to: "useLastUsedMicrophone")
         copy(settings["audio_output"], to: "audioOutput")
-        copy(settings["auto_mic_volume"], to: "autoMicVolume")
         copy(settings["noise_cancellation_enabled"], to: "noiseSuppression")
         copy(settings["webcam_preview"], to: "webcamPreview")
         copy(settings["screen_share_resolution"], to: "screenShareResolution")

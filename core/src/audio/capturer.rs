@@ -3,7 +3,7 @@ use rodio::microphone::{self, Input, MicrophoneBuilder};
 use rodio::Source;
 use std::collections::{HashMap, HashSet};
 use std::num::NonZero;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use thread_priority::{set_current_thread_priority, ThreadPriority};
 use tokio::sync::mpsc;
@@ -140,11 +140,6 @@ pub struct Capturer {
     _device_monitor: super::device_monitor::DeviceMonitor,
     socket: socket_lib::SocketSender,
     proxy: winit::event_loop::EventLoopProxy<crate::UserEvent>,
-    /// Automatic microphone level (Settings > Audio).
-    auto_gain_enabled: Arc<AtomicBool>,
-    /// Goes up each time capture starts, so the call's audio task can tell
-    /// when another microphone took over.
-    microphone_generation: Arc<AtomicU64>,
 }
 
 impl Capturer {
@@ -166,21 +161,7 @@ impl Capturer {
             .expect("Failed to start input device monitor"),
             socket,
             proxy,
-            auto_gain_enabled: Arc::new(AtomicBool::new(true)),
-            microphone_generation: Arc::new(AtomicU64::new(0)),
         }
-    }
-
-    pub fn set_auto_gain(&self, enabled: bool) {
-        self.auto_gain_enabled.store(enabled, Ordering::Relaxed);
-    }
-
-    pub fn auto_gain_enabled(&self) -> Arc<AtomicBool> {
-        self.auto_gain_enabled.clone()
-    }
-
-    pub fn microphone_generation(&self) -> Arc<AtomicU64> {
-        self.microphone_generation.clone()
     }
 
     pub fn list_sources(&mut self) -> Vec<socket_lib::AudioDevice> {
@@ -312,7 +293,6 @@ impl Capturer {
             chosen.map(|d| d.ui_name.clone())
         };
         self.sample_tx = Some(sample_tx.clone());
-        self.microphone_generation.fetch_add(1, Ordering::Relaxed);
 
         let socket_for_level = self.socket.clone();
         let proxy_for_thread = self.proxy.clone();

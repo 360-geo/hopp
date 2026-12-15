@@ -1,5 +1,4 @@
 pub mod audio {
-    pub mod auto_gain;
     pub mod capturer;
     pub mod core_audio;
     pub mod denoiser;
@@ -1647,11 +1646,7 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                         sample_rate,
                         sample_rx,
                         audio_processor: processor,
-                        mic_controls: livekit::audio::MicControls {
-                            noise_suppression: self.noise_suppression.clone(),
-                            auto_gain: self.audio_capturer.auto_gain_enabled(),
-                            microphone_generation: self.audio_capturer.microphone_generation(),
-                        },
+                        noise_suppression: self.noise_suppression.clone(),
                         start_mic_on_call,
                         start_camera_on_call,
                     }) {
@@ -2756,10 +2751,6 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                 self.share_system_audio = enabled;
                 self.update_system_audio_sharing();
             }
-            UserEvent::SetAutoMicVolume(enabled) => {
-                log::info!("user_event: SetAutoMicVolume({enabled})");
-                self.audio_capturer.set_auto_gain(enabled);
-            }
             UserEvent::DefaultInputDeviceChanged => {
                 self.audio_capturer.handle_default_device_changed(false);
                 self.set_call_controls_mic(
@@ -3563,7 +3554,6 @@ pub enum UserEvent {
     DefaultOutputDeviceChanged,
     ListAudioOutputs,
     SetAudioOutput(Option<String>),
-    SetAutoMicVolume(bool),
     SetWebcamPreview(bool),
     SetShareSystemAudio(bool),
     SetTranscription(Option<socket_lib::TranscriptionSettings>),
@@ -3701,7 +3691,6 @@ impl RenderEventLoop {
                     Message::SetAudioOutput(output_device) => {
                         UserEvent::SetAudioOutput(output_device)
                     }
-                    Message::SetAutoMicVolume(enabled) => UserEvent::SetAutoMicVolume(enabled),
                     Message::SetWebcamPreview(enabled) => UserEvent::SetWebcamPreview(enabled),
                     Message::SetShareSystemAudio(enabled) => {
                         UserEvent::SetShareSystemAudio(enabled)
