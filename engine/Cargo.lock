@@ -697,7 +697,7 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 [[package]]
 name = "device-info"
 version = "0.1.1"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "core-foundation",
  "jni",
@@ -1572,7 +1572,7 @@ dependencies = [
 [[package]]
 name = "libwebrtc"
 version = "0.3.42"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "cxx",
  "jni",
@@ -1616,7 +1616,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 [[package]]
 name = "livekit"
 version = "0.7.53"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "base64 0.22.1",
  "bmrng",
@@ -1646,7 +1646,7 @@ dependencies = [
 [[package]]
 name = "livekit-api"
 version = "0.5.6"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "async-tungstenite",
  "base64 0.21.7",
@@ -1681,7 +1681,7 @@ dependencies = [
 [[package]]
 name = "livekit-common"
 version = "0.1.0"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "livekit-protocol",
 ]
@@ -1689,7 +1689,7 @@ dependencies = [
 [[package]]
 name = "livekit-data-stream"
 version = "0.1.0"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "bmrng",
  "bytes",
@@ -1709,7 +1709,7 @@ dependencies = [
 [[package]]
 name = "livekit-datatrack"
 version = "0.1.11"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1729,7 +1729,7 @@ dependencies = [
 [[package]]
 name = "livekit-protocol"
 version = "0.7.10"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "pbjson",
  "pbjson-types",
@@ -1740,7 +1740,7 @@ dependencies = [
 [[package]]
 name = "livekit-runtime"
 version = "0.4.0"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "tokio",
  "tokio-stream",
@@ -3614,7 +3614,7 @@ dependencies = [
 [[package]]
 name = "webrtc-sys"
 version = "0.3.39"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "cc",
  "cxx",
@@ -3628,7 +3628,7 @@ dependencies = [
 [[package]]
 name = "webrtc-sys-build"
 version = "0.3.18"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "anyhow",
  "fs2",

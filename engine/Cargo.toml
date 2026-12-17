@@ -19,9 +19,9 @@ media = ["dep:livekit"]
 [dependencies]
 # Keep in step with bindgen/Cargo.toml: the generator must read this version's metadata.
 uniffi = "=0.31.2"
-# Same fork and branch as core, so the libwebrtc builds match. Only with the
+# Our fork, at the same commit as core, so the libwebrtc builds match. Only with the
 # `media` feature: the macOS app leaves the call's media to hopp_core.
-livekit = { git = "https://github.com/gethopp/rust-sdks", branch = "hopp", features = ["native-tls"], optional = true }
+livekit = { git = "https://github.com/360-geo/rust-sdks", rev = "40b5e6a829b7033a7b34c91746c33234a44eaf36", features = ["native-tls"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 tokio-tungstenite = { version = "0.29", features = ["native-tls"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }

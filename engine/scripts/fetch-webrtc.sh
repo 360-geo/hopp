@@ -24,7 +24,7 @@ if [ ! -d "$dest/$triple/lib" ]; then
   mkdir -p "$dest"
   zip="$dest/$triple.zip"
   echo "fetch-webrtc: downloading $triple ($tag)" >&2
-  curl -fL --retry 3 -o "$zip" "https://github.com/gethopp/rust-sdks/releases/download/$tag/webrtc-$triple.zip"
+  curl -fL --retry 3 -o "$zip" "https://github.com/360-geo/rust-sdks/releases/download/$tag/webrtc-$triple.zip"
   unzip -q -o "$zip" -d "$dest"
   rm "$zip"
 fi

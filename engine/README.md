@@ -27,7 +27,7 @@ scripts/build-apple.sh --debug  # faster, for the simulator
 ```
 
 Needs Xcode (for the iOS SDK). libwebrtc comes prebuilt from the
-`gethopp/rust-sdks` release that the locked `webrtc-sys` names;
+`360-geo/rust-sdks` release that the locked `webrtc-sys` names;
 `scripts/fetch-webrtc.sh` downloads it into `.webrtc/`.
 
 ## Tests

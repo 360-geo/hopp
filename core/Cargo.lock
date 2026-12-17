@@ -1547,7 +1547,7 @@ dependencies = [
 [[package]]
 name = "device-info"
 version = "0.1.1"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "core-foundation 0.10.1",
  "jni 0.21.1",
@@ -3468,7 +3468,7 @@ dependencies = [
 [[package]]
 name = "libwebrtc"
 version = "0.3.42"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "cxx",
  "jni 0.21.1",
@@ -3596,7 +3596,7 @@ checksum = "11d3d7f243d5c5a8b9bb5d6dd2b1602c0cb0b9db1621bafc7ed66e35ff9fe092"
 [[package]]
 name = "livekit"
 version = "0.7.53"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "base64 0.22.1",
  "bmrng",
@@ -3626,7 +3626,7 @@ dependencies = [
 [[package]]
 name = "livekit-api"
 version = "0.5.6"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "async-tungstenite",
  "base64 0.21.7",
@@ -3661,7 +3661,7 @@ dependencies = [
 [[package]]
 name = "livekit-common"
 version = "0.1.0"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "livekit-protocol",
 ]
@@ -3669,7 +3669,7 @@ dependencies = [
 [[package]]
 name = "livekit-data-stream"
 version = "0.1.0"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "bmrng",
  "bytes",
@@ -3689,7 +3689,7 @@ dependencies = [
 [[package]]
 name = "livekit-datatrack"
 version = "0.1.11"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "anyhow",
  "bytes",
@@ -3709,7 +3709,7 @@ dependencies = [
 [[package]]
 name = "livekit-protocol"
 version = "0.7.10"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "pbjson",
  "pbjson-types",
@@ -3720,7 +3720,7 @@ dependencies = [
 [[package]]
 name = "livekit-runtime"
 version = "0.4.0"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "tokio",
  "tokio-stream",
@@ -4101,7 +4101,7 @@ dependencies = [
 [[package]]
 name = "nokhwa"
 version = "0.10.10"
-source = "git+https://github.com/gethopp/nokhwa?branch=hopp#68b8ec07d957e87a7870de5b8b6f689db49483d2"
+source = "git+https://github.com/360-geo/nokhwa?rev=68b8ec07d957e87a7870de5b8b6f689db49483d2#68b8ec07d957e87a7870de5b8b6f689db49483d2"
 dependencies = [
  "flume",
  "image",
@@ -4116,7 +4116,7 @@ dependencies = [
 [[package]]
 name = "nokhwa-bindings-linux"
 version = "0.1.3"
-source = "git+https://github.com/gethopp/nokhwa?branch=hopp#68b8ec07d957e87a7870de5b8b6f689db49483d2"
+source = "git+https://github.com/360-geo/nokhwa?rev=68b8ec07d957e87a7870de5b8b6f689db49483d2#68b8ec07d957e87a7870de5b8b6f689db49483d2"
 dependencies = [
  "nokhwa-core",
  "v4l",
@@ -4125,7 +4125,7 @@ dependencies = [
 [[package]]
 name = "nokhwa-bindings-windows"
 version = "0.4.5"
-source = "git+https://github.com/gethopp/nokhwa?branch=hopp#68b8ec07d957e87a7870de5b8b6f689db49483d2"
+source = "git+https://github.com/360-geo/nokhwa?rev=68b8ec07d957e87a7870de5b8b6f689db49483d2#68b8ec07d957e87a7870de5b8b6f689db49483d2"
 dependencies = [
  "nokhwa-core",
  "once_cell",
@@ -4135,7 +4135,7 @@ dependencies = [
 [[package]]
 name = "nokhwa-core"
 version = "0.1.8"
-source = "git+https://github.com/gethopp/nokhwa?branch=hopp#68b8ec07d957e87a7870de5b8b6f689db49483d2"
+source = "git+https://github.com/360-geo/nokhwa?rev=68b8ec07d957e87a7870de5b8b6f689db49483d2#68b8ec07d957e87a7870de5b8b6f689db49483d2"
 dependencies = [
  "bytes",
  "image",
@@ -8041,7 +8041,7 @@ dependencies = [
 [[package]]
 name = "webrtc-sys"
 version = "0.3.39"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "cc",
  "cxx",
@@ -8055,7 +8055,7 @@ dependencies = [
 [[package]]
 name = "webrtc-sys-build"
 version = "0.3.18"
-source = "git+https://github.com/gethopp/rust-sdks?branch=hopp#d3442fbb206407442a97408e9e858b94548358e0"
+source = "git+https://github.com/360-geo/rust-sdks?rev=40b5e6a829b7033a7b34c91746c33234a44eaf36#40b5e6a829b7033a7b34c91746c33234a44eaf36"
 dependencies = [
  "anyhow",
  "fs2",
