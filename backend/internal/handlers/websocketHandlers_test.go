@@ -60,17 +60,12 @@ func TestIdleStatusIsSetAndCleared(t *testing.T) {
 		t.Fatal("idle status was not cleared")
 	}
 
-	// From apps that don't say since when: now.
-	if err := setIdleStatus(rdb, "user", true, 0); err != nil {
+	// From a clock that's ahead of ours: now.
+	if err := setIdleStatus(rdb, "user", true, time.Now().Add(time.Hour).Unix()); err != nil {
 		t.Fatal(err)
 	}
-	if got, _, _ := idleSince(ctx, rdb, "user"); time.Now().Unix()-got > 5 {
-		t.Fatalf("idle without a time is since %d, not now", got)
-	}
-	// What older servers stored.
-	rdb.Set(ctx, "presence:idle:old", "1", 0)
-	if got, idle, _ := idleSince(ctx, rdb, "old"); !idle || got != 0 {
-		t.Fatalf("an old idle flag reads as %v since %d", idle, got)
+	if got, _, _ := idleSince(ctx, rdb, "user"); got > time.Now().Unix() {
+		t.Fatalf("idle since %d, which is yet to come", got)
 	}
 }
 
@@ -101,7 +96,7 @@ func TestActivityTellsTheDeskFromThePhone(t *testing.T) {
 		t.Fatalf("nothing connected: %+v", got)
 	}
 	// Signed in on an iPhone, app closed: reachable, not at their desk.
-	if got := activity(true); got.IsActive || !got.OnPhone || !got.Phone || got.Desktop != models.DesktopOffline {
+	if got := activity(true); got.IsActive || !got.Phone || got.Desktop != models.DesktopOffline {
 		t.Fatalf("only a pushed phone: %+v", got)
 	}
 
@@ -114,14 +109,14 @@ func TestActivityTellsTheDeskFromThePhone(t *testing.T) {
 
 	desktop := listen(redisutil.GetUserChannel("user"), redisutil.GetUserDesktopChannel("user"))
 	t.Cleanup(func() { desktop.Close() })
-	if got := activity(true); !got.IsActive || got.OnPhone || !got.Phone || got.Desktop != models.DesktopActive {
+	if got := activity(true); !got.IsActive || !got.Phone || got.Desktop != models.DesktopActive {
 		t.Fatalf("at their desk: %+v", got)
 	}
 	since := time.Now().Add(-10 * time.Minute).Unix()
 	if err := setIdleStatus(rdb, "user", true, since); err != nil {
 		t.Fatal(err)
 	}
-	if got := activity(false); !got.IsIdle || got.Desktop != models.DesktopAway || got.AwaySince != since {
+	if got := activity(false); got.Desktop != models.DesktopAway || got.AwaySince != since {
 		t.Fatalf("away from their desk: %+v", got)
 	}
 }

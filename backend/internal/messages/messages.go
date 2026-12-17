@@ -11,8 +11,6 @@ type MessageType string
 
 // Define constants for message types to prevent typos and provide better IDE support
 const (
-	// Server -> Client: Success message when websocket connection is established
-	MessageTypeSuccess MessageType = "success"
 	// Client -> Server: Call request from caller to callee (with callee id)
 	MessageTypeCallRequest MessageType = "call_request"
 	// Server -> Client: Call request from caller (with caller id)
@@ -42,10 +40,7 @@ const (
 	// Client -> Server: The user has (not) touched mouse or keyboard for a while
 	MessageTypeIdleStatus MessageType = "idle_status"
 
-	// Client -> Server and Server -> Client: User has become online
-	MessageTypeTeammateOnline MessageType = "teammate_online"
-
-	// Server -> Client: Presence state changed (call/room join/leave)
+	// Server -> Client: A teammate came online or went, or joined or left a call or room
 	MessageTypePresenceChanged MessageType = "presence_changed"
 
 	// Server -> Client: Validation ping asking whether the user is in a room/call
@@ -89,17 +84,6 @@ type BaseMessage struct {
 	RawPayload json.RawMessage `json:"payload"`
 }
 
-// SuccessPayload represents the payload for success messages
-type SuccessPayload struct {
-	Message string `json:"message"`
-}
-
-// SuccessMessage is a complete success message
-type SuccessMessage struct {
-	Type    MessageType    `json:"type"`
-	Payload SuccessPayload `json:"payload"`
-}
-
 // CallRequestPayload represents the payload for call request messages
 type CallRequestPayload struct {
 	CalleeID string `json:"callee_id" validate:"required"`
@@ -125,8 +109,7 @@ type CallEndMessage struct {
 
 // IncomingCallPayload represents the payload for an incoming call by another user
 type IncomingCallPayload struct {
-	CallerID    string `json:"caller_id" validate:"required"`
-	InitiatedAt *int64 `json:"initiated_at,omitempty"`
+	CallerID string `json:"caller_id" validate:"required"`
 }
 
 // IncomingCallMessage is a complete call request message
@@ -188,8 +171,8 @@ type IdleStatusMessage struct {
 	Type    MessageType `json:"type"`
 	Payload struct {
 		Idle bool `json:"idle"`
-		// When input stopped, in Unix seconds; the desktop app reports idle
-		// only minutes later. Absent from older apps: then it's now.
+		// While idle: when input stopped, in Unix seconds. The desktop app
+		// reports it only minutes later.
 		Since int64 `json:"since,omitempty"`
 	} `json:"payload"`
 }
@@ -214,17 +197,6 @@ type CalleeOfflinePayload struct {
 type CalleeOfflineMessage struct {
 	Type    MessageType          `json:"type"`
 	Payload CalleeOfflinePayload `json:"payload"`
-}
-
-// UserOnlinePayload represents the payload for user online messages
-type TeammateOnlinePayload struct {
-	TeammateID string `json:"teammate_id"`
-}
-
-// UserOnlineMessage is the message to notify that a user has come online
-type TeammateOnlineMessage struct {
-	Type    MessageType           `json:"type"`
-	Payload TeammateOnlinePayload `json:"payload"`
 }
 
 // CallRingingPayload represents the payload for call ringing messages
@@ -409,7 +381,6 @@ type JoinRequestMessage struct {
 type IncomingJoinRequestPayload struct {
 	RequesterID string `json:"requester_id"`
 	RequestID   string `json:"request_id"`
-	InitiatedAt *int64 `json:"initiated_at,omitempty"`
 }
 
 type IncomingJoinRequestMessage struct {
@@ -454,13 +425,12 @@ const (
 	JoinRejectNotInCall = "not-in-call"
 )
 
-func NewIncomingJoinRequestMessage(requesterID, requestID string, initiatedAt int64) IncomingJoinRequestMessage {
+func NewIncomingJoinRequestMessage(requesterID, requestID string) IncomingJoinRequestMessage {
 	return IncomingJoinRequestMessage{
 		Type: MessageTypeIncomingJoinRequest,
 		Payload: IncomingJoinRequestPayload{
 			RequesterID: requesterID,
 			RequestID:   requestID,
-			InitiatedAt: &initiatedAt,
 		},
 	}
 }
@@ -488,34 +458,29 @@ func NewJoinRequestCancelMessage(requesterID, requestID string) JoinRequestCance
 
 // ParsedMessage is a union type of all possible message types
 type ParsedMessage struct {
-	Success               *SuccessMessage
-	Pong                  *PongMessage
-	Ping                  *PingMessage
-	IdleStatus            *IdleStatusMessage
-	CallRequest           *CallRequestMessage
-	CallEnd               *CallEndMessage
-	CalleeOffline         *CalleeOfflineMessage
-	IncomingCall          *IncomingCallMessage
-	AcceptCallMessage     *AcceptCallMessage
-	RejectCallMessage     *RejectCallMessage
-	IncomingCallHandled   *IncomingCallHandledMessage
-	CallTokensMessage     *CallTokensMessage
-	TeammateOnlineMessage *TeammateOnlineMessage
-	PresenceChanged       *PresenceChangedMessage
-	PresenceCheck         *PresenceCheckMessage
-	PresenceAck           *PresenceAckMessage
-	Error                 *ErrorMessage
-	InviteRequest         *InviteRequestMessage
-	IncomingInvite        *IncomingInviteMessage
-	InviteAcceptMessage   *InviteAcceptMessage
-	InviteRejectMessage   *InviteRejectMessage
-	InviteCancelMessage   *InviteCancelMessage
-	JoinRequest           *JoinRequestMessage
-	IncomingJoinRequest   *IncomingJoinRequestMessage
-	JoinRequestAccept     *JoinRequestAcceptMessage
-	JoinRequestReject     *JoinRequestRejectMessage
-	JoinRequestCancel     *JoinRequestCancelMessage
-	MissedCallsChanged    *MissedCallsChangedMessage
+	Ping                *PingMessage
+	IdleStatus          *IdleStatusMessage
+	CallRequest         *CallRequestMessage
+	CallEnd             *CallEndMessage
+	IncomingCall        *IncomingCallMessage
+	AcceptCallMessage   *AcceptCallMessage
+	RejectCallMessage   *RejectCallMessage
+	IncomingCallHandled *IncomingCallHandledMessage
+	CallTokensMessage   *CallTokensMessage
+	PresenceChanged     *PresenceChangedMessage
+	PresenceCheck       *PresenceCheckMessage
+	PresenceAck         *PresenceAckMessage
+	InviteRequest       *InviteRequestMessage
+	IncomingInvite      *IncomingInviteMessage
+	InviteAcceptMessage *InviteAcceptMessage
+	InviteRejectMessage *InviteRejectMessage
+	InviteCancelMessage *InviteCancelMessage
+	JoinRequest         *JoinRequestMessage
+	IncomingJoinRequest *IncomingJoinRequestMessage
+	JoinRequestAccept   *JoinRequestAcceptMessage
+	JoinRequestReject   *JoinRequestRejectMessage
+	JoinRequestCancel   *JoinRequestCancelMessage
+	MissedCallsChanged  *MissedCallsChangedMessage
 }
 
 // ParseMessage parses a raw message into a ParsedMessage
@@ -540,12 +505,6 @@ func ParseMessage(data []byte) (*ParsedMessage, error) {
 			return nil, err
 		}
 		parsed.IncomingCall = &msg
-	case MessageTypeCalleeOffline:
-		var msg CalleeOfflineMessage
-		if err := json.Unmarshal(data, &msg); err != nil {
-			return nil, err
-		}
-		parsed.CalleeOffline = &msg
 	case MessageTypeCallReject:
 		var msg RejectCallMessage
 		if err := json.Unmarshal(data, &msg); err != nil {
@@ -594,12 +553,6 @@ func ParseMessage(data []byte) (*ParsedMessage, error) {
 			return nil, err
 		}
 		parsed.IdleStatus = &msg
-	case MessageTypeTeammateOnline:
-		var msg TeammateOnlineMessage
-		if err := json.Unmarshal(data, &msg); err != nil {
-			return nil, err
-		}
-		parsed.TeammateOnlineMessage = &msg
 	case MessageTypePresenceChanged:
 		var msg PresenceChangedMessage
 		if err := json.Unmarshal(data, &msg); err != nil {
@@ -685,26 +638,6 @@ func ParseMessage(data []byte) (*ParsedMessage, error) {
 
 // Helper functions to create typed messages
 
-// NewSuccessMessage creates a new success message
-func NewSuccessMessage(message string) SuccessMessage {
-	return SuccessMessage{
-		Type: MessageTypeSuccess,
-		Payload: SuccessPayload{
-			Message: message,
-		},
-	}
-}
-
-// NewCallRequestMessage creates a new call request message
-func NewCallRequestMessage(calleeID string) CallRequestMessage {
-	return CallRequestMessage{
-		Type: MessageTypeCallRequest,
-		Payload: CallRequestPayload{
-			CalleeID: calleeID,
-		},
-	}
-}
-
 // NewCallEndMessage creates a new call end message
 func NewCallEndMessage(callID string) CallEndMessage {
 	return CallEndMessage{
@@ -715,12 +648,11 @@ func NewCallEndMessage(callID string) CallEndMessage {
 	}
 }
 
-func NewIncomingCallMessage(callerID string, initiatedAt int64) IncomingCallMessage {
+func NewIncomingCallMessage(callerID string) IncomingCallMessage {
 	return IncomingCallMessage{
 		Type: MessageTypeIncomingCall,
 		Payload: IncomingCallPayload{
-			CallerID:    callerID,
-			InitiatedAt: &initiatedAt,
+			CallerID: callerID,
 		},
 	}
 }
@@ -760,19 +692,6 @@ func NewPongMessage() PongMessage {
 		Type: MessageTypePong,
 		Payload: PongPayload{
 			Message: "pong",
-		},
-	}
-}
-
-// MessageHandler defines a type for message handling functions
-type MessageHandler func(message *ParsedMessage) error
-
-// NewTeammateOnlineMessage creates a new teammate online message
-func NewTeammateOnlineMessage(teammateID string) TeammateOnlineMessage {
-	return TeammateOnlineMessage{
-		Type: MessageTypeTeammateOnline,
-		Payload: TeammateOnlinePayload{
-			TeammateID: teammateID,
 		},
 	}
 }

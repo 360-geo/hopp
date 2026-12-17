@@ -41,12 +41,6 @@ components:
         is_active:
           type: boolean
           description: Whether the user is currently active (connected via websocket)
-        is_idle:
-          type: boolean
-          description: Online, but the user's app reports no mouse or keyboard input for a while
-        on_phone:
-          type: boolean
-          description: Not connected, but a call rings the user's iPhone (a VoIP push)
         desktop:
           type: string
           enum: [active, away, offline]
@@ -279,7 +273,6 @@ components:
       required:
         - audioToken
         - videoToken
-        - cameraToken
         - participant
       properties:
         audioToken:
@@ -288,9 +281,6 @@ components:
         videoToken:
           type: string
           description: LiveKit token for screenshare video track
-        cameraToken:
-          type: string
-          description: LiveKit token for camera video track
         participant:
           type: string
           description: Participant identity for the session
@@ -1368,61 +1358,6 @@ paths:
                     type: string
                     description: LiveKit server url
 
-  /api/auth/feedback:
-    post:
-      summary: Submit post-call feedback
-      description: Submit feedback after a call ends including rating and optional text feedback
-      security:
-        - BearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - score
-              properties:
-                team_id:
-                  type: string
-                  description: ID of the team
-                room_id:
-                  type: string
-                  description: ID of the room where the call took place
-                score:
-                  type: integer
-                  minimum: 1
-                  maximum: 5
-                  description: Rating score from 1 (worst) to 5 (best)
-                feedback:
-                  type: string
-                  description: Optional text feedback
-                metadata:
-                  type: object
-                  additionalProperties: true
-                  description: Optional unstructured metadata
-      responses:
-        "201":
-          description: Feedback submitted successfully
-        "400":
-          description: Invalid input (e.g., score out of range)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-
   /api/auth/change-team/{uuid}:
     post:
       summary: Change user's team using invitation UUID
@@ -1471,36 +1406,6 @@ paths:
                 $ref: "#/components/schemas/Error"
         "409":
           description: Cannot change teams - user has teammates
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-
-  /api/auth/subscribe-linux-waitlist:
-    post:
-      summary: Subscribe to Linux waiting list
-      description: Subscribes the authenticated user to the Linux waiting list and unsubscribes from marketing emails
-      security:
-        - BearerAuth: []
-      responses:
-        "200":
-          description: Successfully subscribed to Linux waiting list
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  message:
-                    type: string
-                    example: "Successfully subscribed to Linux waiting list"
-        "401":
-          description: Unauthorized
           content:
             application/json:
               schema:
@@ -1803,48 +1708,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
-  /api/auth/slack/session/{sessionId}/tokens:
-    get:
-      summary: Get LiveKit tokens for a Slack session
-      description: |
-        Returns LiveKit tokens for joining a Slack room. Called by the desktop app
-        when handling a join-session deep-link. For Slack rooms, this also adds
-        the user as a participant to the Slack call.
-      security:
-        - BearerAuth: []
-      parameters:
-        - name: sessionId
-          in: path
-          required: true
-          schema:
-            type: string
-          description: The session/room ID to get tokens for
-      responses:
-        "200":
-          description: LiveKit tokens generated successfully
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SessionTokensResponse"
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: Session not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-
   /api/auth/slack/install:
     get:
       summary: Initiate Slack app installation
@@ -2010,39 +1873,3 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
-  /api/auth/room/{id}/leave:
-    post:
-      summary: Leave a room
-      description: |
-        Called when a user leaves a room. For Slack rooms, this removes the user
-        from the Slack call and updates the room's LastParticipantLeftAt timestamp.
-      security:
-        - BearerAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-          description: The room ID to leave
-      responses:
-        "200":
-          description: Successfully left the room
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: Room not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"

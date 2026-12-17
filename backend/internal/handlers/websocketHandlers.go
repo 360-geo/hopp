@@ -6,13 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"hopp-backend/internal/common"
-	"hopp-backend/internal/livekitutil"
 	"hopp-backend/internal/messages"
 	"hopp-backend/internal/models"
 	"hopp-backend/internal/notifications"
 	"hopp-backend/internal/redisutil"
 	"net/http"
-	"strconv"
 	"sync"
 	"time"
 
@@ -63,9 +61,8 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 		defer conn.Close()
 		ws := &lockedConn{Conn: conn}
 
-		// Kill the connections after 2 heartbeats (30 seconds for old apps)
-		// TODO: Modify after most users are upgraded to >1.0.15
-		const wsReadTimeout = 65 * time.Second
+		// The apps ping every 10 seconds: after three missed ones they're gone.
+		const wsReadTimeout = 30 * time.Second
 		_ = ws.SetReadDeadline(time.Now().Add(wsReadTimeout))
 
 		// Get user from context
@@ -83,8 +80,7 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 		ctx, cancel := context.WithCancel(c.Request().Context())
 		defer cancel()
 
-		// The iPhone app says it's one; anything else (the 1.3 desktop app
-		// among them) is at the user's computer.
+		// The iPhone app says it's one; anything else is at the user's computer.
 		iPhone := c.QueryParam("device") == "iphone"
 		device := "desktop"
 		if iPhone {
@@ -119,19 +115,6 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 			broadcastPresenceChanged(c, server, user.ID)
 		}()
 
-		// Successful connection message
-		success := messages.NewSuccessMessage("Successful connection for user: " + user.FirstName)
-
-		s, err := json.Marshal(success)
-		if err != nil {
-			c.Logger().Error(err)
-		}
-		err = ws.WriteMessage(websocket.TextMessage, s)
-		if err != nil {
-			c.Logger().Errorf("Error writing initial websocket message: %v", err)
-			return err
-		}
-
 		// A teammate may be ringing us already: an iPhone that a push woke
 		// connects to answer it.
 		replayPendingCalls(c, server, ws, user.ID)
@@ -139,24 +122,8 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 		// Use done channel to signal when the connection is closed
 		done := make(chan struct{})
 
-		// Send user online message to teammates on connection
-		teammates, err := user.GetTeammates(server.DB)
-		if err != nil {
-			c.Logger().Error(err)
-		} else {
-			for _, teammate := range teammates {
-				// Check if teammate is online
-				channels, err := server.Redis.PubSubChannels(ctx, redisutil.GetUserChannel(teammate.ID)).Result()
-				if err != nil {
-					c.Logger().Error(err)
-					continue
-				}
-				if len(channels) > 0 {
-					c.Logger().Info("Notify teammate: ", teammate.ID, " that user: ", user.ID, " is online")
-					publishTeammateOnlineMessage(c, server, user.ID, teammate.ID)
-				}
-			}
-		}
+		// Teammates see them come online now, not at their next poll.
+		broadcastPresenceChanged(c, server, user.ID)
 
 		// Websocket read loop
 		go func() {
@@ -230,10 +197,6 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 						c.Logger().Errorf("Error setting idle status for user %s: %v", user.ID, err)
 					}
 					broadcastPresenceChanged(c, server, user.ID)
-				case parsedMessage.TeammateOnlineMessage != nil:
-					// Handle user online message
-					c.Logger().Info("Received user online message ", parsedMessage.TeammateOnlineMessage.Payload.TeammateID, " ", user.ID)
-					publishTeammateOnlineMessage(c, server, user.ID, parsedMessage.TeammateOnlineMessage.Payload.TeammateID)
 				case parsedMessage.PresenceAck != nil:
 					// Client confirmed (or denied) presence in a candidate room
 					handlePresenceAck(c, server, user.ID, *parsedMessage.PresenceAck)
@@ -312,7 +275,6 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 						parsedMessage.MissedCallsChanged != nil,
 						parsedMessage.AcceptCallMessage != nil,
 						parsedMessage.CallTokensMessage != nil,
-						parsedMessage.TeammateOnlineMessage != nil,
 						parsedMessage.PresenceChanged != nil,
 						parsedMessage.PresenceCheck != nil,
 						parsedMessage.IncomingInvite != nil,
@@ -357,11 +319,7 @@ func replayPendingCalls(ctx echo.Context, s *common.ServerState, ws *lockedConn,
 		if err != nil || callerID == userID || key != dedupeCallKey(callerID, userID) {
 			continue
 		}
-		startedAt := time.Now()
-		if ttl, err := s.Redis.TTL(rdbCtx, key).Result(); err == nil && ttl > 0 {
-			startedAt = startedAt.Add(ttl - callDedupeTTL)
-		}
-		msg, err := json.Marshal(messages.NewIncomingCallMessage(callerID, startedAt.Unix()))
+		msg, err := json.Marshal(messages.NewIncomingCallMessage(callerID))
 		if err != nil {
 			continue
 		}
@@ -491,7 +449,7 @@ func initiateCall(ctx echo.Context, s *common.ServerState, ws *lockedConn, rdb *
 	// connected now.
 	phones := calleePhones(ctx, s, calleeID)
 
-	msg := messages.NewIncomingCallMessage(callerId, time.Now().Unix())
+	msg := messages.NewIncomingCallMessage(callerId)
 	msgJSON, err := json.Marshal(msg)
 	if err != nil {
 		ctx.Logger().Error(err)
@@ -608,7 +566,7 @@ func acceptCall(ctx echo.Context, s *common.ServerState, calleeID, device string
 
 	// Next steps after accepting call
 	// 1. Create a room with the two participants
-	// 2. Create 6 tokens, 2 for each participant per video+data stream, audio stream, and camera stream
+	// 2. Create 4 tokens, 2 for each participant: audio (and camera), and screen share
 	// 3. Send the tokens to the participants
 	roomName := uuid.New().String()
 	ctx.Logger().Info("Creating room: ", roomName, " for users ", callerID, " ", calleeID)
@@ -629,25 +587,15 @@ func acceptCall(ctx echo.Context, s *common.ServerState, calleeID, device string
 
 	// Publish a message to the caller and the callee
 	// with their tokens
-	calleeMsg := messages.NewCallTokens(livekitutil.LivekitTokenSet{
-		AudioToken:  calleeTokens.AudioToken,
-		VideoToken:  calleeTokens.VideoToken,
-		CameraToken: calleeTokens.CameraToken,
-		Participant: callerID,
-	})
-	calleeMsgJSON, err := json.Marshal(calleeMsg)
+	calleeTokens.Participant = callerID
+	calleeMsgJSON, err := json.Marshal(messages.NewCallTokens(calleeTokens))
 	if err != nil {
 		ctx.Logger().Error(err)
 		return
 	}
 
-	callerMsg := messages.NewCallTokens(livekitutil.LivekitTokenSet{
-		AudioToken:  callerTokens.AudioToken,
-		VideoToken:  callerTokens.VideoToken,
-		CameraToken: callerTokens.CameraToken,
-		Participant: calleeID,
-	})
-	callerMsgJSON, err := json.Marshal(callerMsg)
+	callerTokens.Participant = calleeID
+	callerMsgJSON, err := json.Marshal(messages.NewCallTokens(callerTokens))
 	if err != nil {
 		ctx.Logger().Error(err)
 		return
@@ -795,18 +743,6 @@ func broadcastPresenceChanged(ctx echo.Context, s *common.ServerState, userID st
 			s.Redis.Publish(bgCtx, redisutil.GetUserChannel(teammate.ID), msgJSON)
 		}
 	}
-}
-
-func publishTeammateOnlineMessage(ctx echo.Context, s *common.ServerState, userID, teammateID string) {
-	// Ping the teammate that user is online
-	msg := messages.NewTeammateOnlineMessage(userID)
-	msgJSON, err := json.Marshal(msg)
-	if err != nil {
-		ctx.Logger().Error(err)
-		return
-	}
-
-	s.Redis.Publish(context.Background(), redisutil.GetUserChannel(teammateID), msgJSON)
 }
 
 // initiateInvite is sent by a user already in a call/room to invite another
@@ -1024,7 +960,7 @@ func initiateJoinRequest(ctx echo.Context, s *common.ServerState, ws *lockedConn
 		sendWSErrorMessage(ws, "Join requests are unavailable right now")
 		return
 	}
-	incoming := messages.NewIncomingJoinRequestMessage(requesterID, requestID, time.Now().Unix())
+	incoming := messages.NewIncomingJoinRequestMessage(requesterID, requestID)
 	for _, member := range asked {
 		publishToUser(s, member, incoming)
 	}
@@ -1083,40 +1019,34 @@ func endJoinRequest(ctx echo.Context, s *common.ServerState, roomName, requester
 }
 
 // setIdleStatus records whether the user's desktop app reports them as idle,
-// and since when (Unix seconds; 0 for now). Teammates see it on their next
-// teammates poll; it's cleared when the desktop app disconnects.
+// and since when (Unix seconds). Teammates see it on their next teammates
+// poll; it's cleared when the desktop app disconnects.
 func setIdleStatus(rdb *redis.Client, userID string, idle bool, since int64) error {
 	key := redisutil.GetUserIdleKey(userID)
 	if !idle {
 		return rdb.Del(context.Background(), key).Err()
 	}
-	if since <= 0 || since > time.Now().Unix() {
-		since = time.Now().Unix()
-	}
-	return rdb.Set(context.Background(), key, strconv.FormatInt(since, 10), 0).Err()
+	// Their clock may be ahead of ours.
+	since = min(since, time.Now().Unix())
+	return rdb.Set(context.Background(), key, since, 0).Err()
 }
 
 // idleSince reports whether the user's desktop app last said they were idle,
-// and since when (Unix seconds; 0 if unknown).
+// and since when (Unix seconds).
 func idleSince(ctx context.Context, rdb *redis.Client, userID string) (int64, bool, error) {
-	value, err := rdb.Get(ctx, redisutil.GetUserIdleKey(userID)).Result()
+	since, err := rdb.Get(ctx, redisutil.GetUserIdleKey(userID)).Int64()
 	if errors.Is(err, redis.Nil) {
 		return 0, false, nil
 	}
 	if err != nil {
 		return 0, false, err
 	}
-	// Older servers stored "1".
-	since, _ := strconv.ParseInt(value, 10, 64)
-	if since < 1_000_000_000 {
-		since = 0
-	}
 	return since, true, nil
 }
 
-// fillActivity sets what a teammate is up to: connected at all (is_active,
-// for older apps), at their computer (desktop), and whether a call reaches
-// their iPhone (phone). pushed: the server can wake an iPhone of theirs.
+// fillActivity sets what a teammate is up to: connected at all (is_active),
+// at their computer (desktop), and whether a call reaches their iPhone
+// (phone). pushed: the server can wake an iPhone of theirs.
 func fillActivity(ctx context.Context, rdb *redis.Client, t *models.UserWithActivity, pushed bool) error {
 	listened := func(channel string) (bool, error) {
 		channels, err := rdb.PubSubChannels(ctx, channel).Result()
@@ -1140,8 +1070,6 @@ func fillActivity(ctx context.Context, rdb *redis.Client, t *models.UserWithActi
 	}
 
 	t.IsActive = connected
-	t.IsIdle = connected && idle
-	t.OnPhone = !connected && pushed
 	t.Phone = pushed || phoneOpen
 	t.AwaySince = 0
 	switch {

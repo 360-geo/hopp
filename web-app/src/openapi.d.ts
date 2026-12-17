@@ -1322,6 +1322,249 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/auth/push-token": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Register the iPhone app's VoIP push token
+     * @description An incoming call wakes the phone with a VoIP push through APNs. Registering a token another user had moves it to this user.
+     */
+    put: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            /** @description The device token from PushKit, in hex */
+            token: string;
+            /** @description A development build's token, for APNs' sandbox */
+            sandbox?: boolean;
+          };
+        };
+      };
+      responses: {
+        /** @description Token stored */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              /** @description Whether this server sends pushes (it has an APNs key); without them the phone rings only while the app is open */
+              enabled?: boolean;
+            };
+          };
+        };
+        /** @description Not a device token */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/auth/push-token/{token}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Forget one of the user's phones
+     * @description The app signed out on it, so it no longer rings.
+     */
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          token: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Token removed */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/auth/missed-calls": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The teammates whose calls the user missed
+     * @description Calls nobody answered on any of the user's apps, which the user hasn't cleared, grouped by caller, the last first. A missed_calls_changed websocket message says when to fetch them again.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Missed calls */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["MissedCaller"][];
+          };
+        };
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    /**
+     * Clear all of the user's missed calls
+     * @description Clears them on all of the user's apps.
+     */
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Cleared */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/auth/missed-calls/{callerId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Clear the calls the user missed from one teammate
+     * @description Clears them on all of the user's apps.
+     */
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          callerId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Cleared */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/auth/call/join/{userId}": {
     parameters: {
       query?: never;
@@ -1583,87 +1826,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/auth/feedback": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /**
-     * Submit post-call feedback
-     * @description Submit feedback after a call ends including rating and optional text feedback
-     */
-    post: {
-      parameters: {
-        query?: never;
-        header?: never;
-        path?: never;
-        cookie?: never;
-      };
-      requestBody: {
-        content: {
-          "application/json": {
-            /** @description ID of the team */
-            team_id?: string;
-            /** @description ID of the room where the call took place */
-            room_id?: string;
-            /** @description Rating score from 1 (worst) to 5 (best) */
-            score: number;
-            /** @description Optional text feedback */
-            feedback?: string;
-            /** @description Optional unstructured metadata */
-            metadata?: {
-              [key: string]: unknown;
-            };
-          };
-        };
-      };
-      responses: {
-        /** @description Feedback submitted successfully */
-        201: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content?: never;
-        };
-        /** @description Invalid input (e.g., score out of range) */
-        400: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description Unauthorized */
-        401: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description Internal server error */
-        500: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-      };
-    };
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/api/auth/change-team/{uuid}": {
     parameters: {
       query?: never;
@@ -1735,66 +1897,6 @@ export interface paths {
         };
         /** @description Cannot change teams - user has teammates */
         409: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description Internal server error */
-        500: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-      };
-    };
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/auth/subscribe-linux-waitlist": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /**
-     * Subscribe to Linux waiting list
-     * @description Subscribes the authenticated user to the Linux waiting list and unsubscribes from marketing emails
-     */
-    post: {
-      parameters: {
-        query?: never;
-        header?: never;
-        path?: never;
-        cookie?: never;
-      };
-      requestBody?: never;
-      responses: {
-        /** @description Successfully subscribed to Linux waiting list */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": {
-              /** @example Successfully subscribed to Linux waiting list */
-              message?: string;
-            };
-          };
-        };
-        /** @description Unauthorized */
-        401: {
           headers: {
             [name: string]: unknown;
           };
@@ -2332,77 +2434,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/auth/slack/session/{sessionId}/tokens": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /**
-     * Get LiveKit tokens for a Slack session
-     * @description Returns LiveKit tokens for joining a Slack room. Called by the desktop app
-     *     when handling a join-session deep-link. For Slack rooms, this also adds
-     *     the user as a participant to the Slack call.
-     */
-    get: {
-      parameters: {
-        query?: never;
-        header?: never;
-        path: {
-          /** @description The session/room ID to get tokens for */
-          sessionId: string;
-        };
-        cookie?: never;
-      };
-      requestBody?: never;
-      responses: {
-        /** @description LiveKit tokens generated successfully */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["SessionTokensResponse"];
-          };
-        };
-        /** @description Unauthorized */
-        401: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description Session not found */
-        404: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description Internal server error */
-        500: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-      };
-    };
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/api/auth/slack/install": {
     parameters: {
       query?: never;
@@ -2615,7 +2646,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/auth/room/{id}/leave": {
+  "/api/auth/room/{id}/participants/{userId}": {
     parameters: {
       query?: never;
       header?: never;
@@ -2624,25 +2655,28 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    post?: never;
     /**
-     * Leave a room
-     * @description Called when a user leaves a room. For Slack rooms, this removes the user
-     *     from the Slack call and updates the room's LastParticipantLeftAt timestamp.
+     * Remove someone from a room
+     * @description Disconnects a teammate from a room of the user's team. They can join
+     *     again.
      */
-    post: {
+    delete: {
       parameters: {
         query?: never;
         header?: never;
         path: {
-          /** @description The room ID to leave */
+          /** @description The room ID */
           id: string;
+          /** @description The user to remove from the room */
+          userId: string;
         };
         cookie?: never;
       };
       requestBody?: never;
       responses: {
-        /** @description Successfully left the room */
-        200: {
+        /** @description The user is out of the room */
+        204: {
           headers: {
             [name: string]: unknown;
           };
@@ -2650,6 +2684,15 @@ export interface paths {
         };
         /** @description Unauthorized */
         401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description The room belongs to another team */
+        403: {
           headers: {
             [name: string]: unknown;
           };
@@ -2677,7 +2720,6 @@ export interface paths {
         };
       };
     };
-    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -2700,8 +2742,18 @@ export interface components {
       is_admin: boolean;
       /** @description Whether the user is currently active (connected via websocket) */
       is_active?: boolean;
-      /** @description Online, but the user's app reports no mouse or keyboard input for a while */
-      is_idle?: boolean;
+      /**
+       * @description Whether the user is at their computer, by their desktop app; the iPhone app never counts
+       * @enum {string}
+       */
+      desktop?: "active" | "away" | "offline";
+      /**
+       * Format: int64
+       * @description Since when the user is away, in Unix seconds; only while away
+       */
+      away_since?: number;
+      /** @description A call rings the user's iPhone, the app open or not */
+      phone?: boolean;
       /** Format: uint */
       team_id?: number;
       /** Format: date-time */
@@ -2764,6 +2816,16 @@ export interface components {
     Error: {
       message?: string;
     };
+    MissedCaller: {
+      caller_id: string;
+      /**
+       * Format: int64
+       * @description The last missed call from them, in Unix seconds
+       */
+      at: number;
+      /** @description How many of their calls the user missed */
+      count: number;
+    };
     SubscriptionResponse: {
       /**
        * @description Current subscription status
@@ -2821,8 +2883,6 @@ export interface components {
       audioToken: string;
       /** @description LiveKit token for screenshare video track */
       videoToken: string;
-      /** @description LiveKit token for camera video track */
-      cameraToken: string;
       /** @description Participant identity for the session */
       participant: string;
       /** @description Included when the session is a named room (not an ad-hoc call) */

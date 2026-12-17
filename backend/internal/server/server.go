@@ -277,7 +277,6 @@ func (s *Server) runMigrations() {
 		&models.TeamInvitation{},
 		&models.EmailInvitation{},
 		&models.Subscription{},
-		&models.Feedback{},
 		&models.SlackInstallation{},
 		&models.PushToken{},
 		&models.Call{},
@@ -475,7 +474,6 @@ func (s *Server) setupRoutes() {
 	protectedAPI.POST("/change-team/:uuid", auth.ChangeTeam)
 	protectedAPI.POST("/send-team-invites", auth.SendTeamInvites)
 	protectedAPI.POST("/metadata/onboarding-form", auth.UpdateOnboardingFormStatus)
-	protectedAPI.POST("/subscribe-linux-waitlist", auth.SubscribeToLinuxWaitingList)
 
 	protectedAPI.POST("/room", auth.CreateRoom)
 	protectedAPI.PUT("/room/:id", auth.UpdateRoom)
@@ -486,22 +484,14 @@ func (s *Server) setupRoutes() {
 	protectedAPI.GET("/rooms/presence", auth.GetRoomsPresence)
 	protectedAPI.GET("/calls/presence", auth.GetCallsPresence)
 	protectedAPI.POST("/call/join/:userId", auth.JoinCall)
-	protectedAPI.POST("/room/:id/leave", slackHndlr.LeaveRoom)
 
 	// LiveKit server endpoint
 	protectedAPI.GET("/livekit/server-url", auth.GetLivekitServerURL)
-
-	// Slack session tokens endpoint (protected - requires JWT)
-	// This is called by the desktop app to get tokens for joining a Slack session
-	protectedAPI.GET("/slack/session/:sessionId/tokens", slackHndlr.GetSessionTokens)
 
 	// Slack installation management endpoints (protected - requires JWT)
 	protectedAPI.GET("/slack/install", slackHndlr.SlackInstall)
 	protectedAPI.GET("/slack/installation", slackHndlr.GetSlackInstallation)
 	protectedAPI.DELETE("/slack/installation", slackHndlr.DeleteSlackInstallation)
-
-	// Feedback endpoint
-	protectedAPI.POST("/feedback", auth.SubmitFeedback)
 
 	// Protected billing endpoints
 	protectedAPI.GET("/billing/subscription", billing.GetSubscriptionStatus)

@@ -1,4 +1,4 @@
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useHoppStore } from "@/store/store";
@@ -6,7 +6,7 @@ import { BACKEND_URLS } from "@/constants";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertTriangle } from "lucide-react";
 
-type SessionStatus = "loading" | "valid" | "ended" | "not_found" | "forbidden" | "error";
+type SessionStatus = "loading" | "ended" | "not_found" | "forbidden" | "error";
 
 /**
  * TODO(@konsalex):.
@@ -16,10 +16,8 @@ type SessionStatus = "loading" | "valid" | "ended" | "not_found" | "forbidden" |
  * Flow:
  * 1. User is redirected here from clicking "Join" in Slack
  * 2. If not authenticated, they'll be redirected to login (via router guard)
- * 3. We validate the session exists before attempting deep-link
- * 4. We attempt to open the Hopp desktop app via deep-link with just the session ID
- * 5. The desktop app fetches its own tokens using the session ID
- * 6. If the app doesn't open, user can stay in browser or retry
+ * 3. We validate the session exists
+ * 4. We open its room in the browser
  */
 export function SlackJoin() {
   const { sessionId } = useParams<{ sessionId: string }>();
@@ -27,15 +25,8 @@ export function SlackJoin() {
   const authToken = useHoppStore((state) => state.authToken);
 
   const [sessionStatus, setSessionStatus] = useState<SessionStatus>("loading");
-  const [deepLinkAttempted, setDeepLinkAttempted] = useState(false);
 
-  // Build the deep-link URL - just pass the session ID, app will fetch tokens
-  const buildDeepLinkUrl = (id: string) => {
-    const deepLinkParams = new URLSearchParams({ sessionId: id });
-    return `hopp:///join-session?${deepLinkParams.toString()}`;
-  };
-
-  // First, validate the session exists
+  // Validate the session exists, then open its room
   useEffect(() => {
     if (!sessionId || !authToken) return;
 
@@ -49,7 +40,7 @@ export function SlackJoin() {
         });
 
         if (response.ok) {
-          setSessionStatus("valid");
+          navigate(`/room/${sessionId}`, { replace: true });
         } else if (response.status === 404) {
           // Session not found - it has ended or never existed
           setSessionStatus("ended");
@@ -65,31 +56,7 @@ export function SlackJoin() {
     };
 
     checkSession();
-  }, [sessionId, authToken]);
-
-  // Attempt to open the desktop app via deep-link (only if session is valid)
-  useEffect(() => {
-    if (sessionStatus !== "valid" || sessionId == undefined || deepLinkAttempted) return;
-
-    const deepLinkUrl = buildDeepLinkUrl(sessionId);
-    console.info("Attempting deep-link:", deepLinkUrl);
-
-    // Open the app using window.open (same approach as authentication flow)
-    window.open(deepLinkUrl, "_blank");
-    setDeepLinkAttempted(true);
-  }, [sessionId, sessionStatus, deepLinkAttempted]);
-
-  // Handle retry - open deep-link again
-  const handleRetryDeepLink = () => {
-    if (!sessionId) return;
-    const deepLinkUrl = buildDeepLinkUrl(sessionId);
-    window.open(deepLinkUrl, "_blank");
-  };
-
-  // Handle joining in browser instead
-  const handleJoinInBrowser = () => {
-    navigate(`/room/${sessionId}`);
-  };
+  }, [sessionId, authToken, navigate]);
 
   if (!sessionId) {
     return (
@@ -186,53 +153,13 @@ export function SlackJoin() {
     );
   }
 
-  // Still checking session status
-  if (sessionStatus === "loading") {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 mx-auto mb-4" />
-          <h1 className="text-2xl font-semibold mb-2">Checking Session...</h1>
-          <p className="text-gray-600">Verifying the session is still active...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (deepLinkAttempted) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <div className="text-center max-w-md">
-          <div className="text-4xl mb-4">🏀</div>
-          <h1 className="text-2xl font-semibold mb-2">Open in Hopp App</h1>
-          <p className="text-gray-600 mb-4">
-            We tried to open the Hopp desktop app. If it didn't open, you can try again or join directly in your
-            browser.
-          </p>
-          <div className="flex gap-2 justify-center flex-wrap">
-            <Button onClick={handleRetryDeepLink}>Open in Hopp App</Button>
-            <Button variant="outline" onClick={handleJoinInBrowser}>
-              Join in Browser
-            </Button>
-          </div>
-          <p className="text-xs text-gray-400 mt-4">
-            Don't have the app?{" "}
-            <Link to="/dashboard" className="underline hover:text-gray-600">
-              Download Hopp
-            </Link>
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  // Initial loading state before deep-link attempt
+  // Still checking the session, or on the way to its room
   return (
     <div className="flex items-center justify-center h-full">
       <div className="text-center">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 mx-auto mb-4" />
-        <h1 className="text-2xl font-semibold mb-2">Preparing Session...</h1>
-        <p className="text-gray-600">Getting ready to open Hopp...</p>
+        <h1 className="text-2xl font-semibold mb-2">Checking Session...</h1>
+        <p className="text-gray-600">Verifying the session is still active...</p>
       </div>
     </div>
   );

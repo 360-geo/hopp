@@ -288,7 +288,7 @@ func TestGetCallStates(t *testing.T) {
 		_, err := tr.AddCallRoom(ctx, "room1", []string{"a", "b", "c"}, "Team")
 		require.NoError(t, err)
 
-		states, err := tr.GetCallStates(ctx, nil, []string{"a", "b"})
+		states, err := tr.GetCallStates(ctx, []string{"a", "b"})
 		require.NoError(t, err)
 
 		require.Contains(t, states, "a")
@@ -305,7 +305,7 @@ func TestGetCallStates(t *testing.T) {
 		_, err := tr.AddCallRoom(ctx, "room1", []string{"a", "b"}, "")
 		require.NoError(t, err)
 
-		states, err := tr.GetCallStates(ctx, nil, []string{"a"})
+		states, err := tr.GetCallStates(ctx, []string{"a"})
 		require.NoError(t, err)
 
 		assert.Contains(t, states, "a")
@@ -315,7 +315,7 @@ func TestGetCallStates(t *testing.T) {
 	t.Run("idle user absent from result", func(t *testing.T) {
 		tr, _ := setupTracker(t)
 
-		states, err := tr.GetCallStates(ctx, nil, []string{"nobody"})
+		states, err := tr.GetCallStates(ctx, []string{"nobody"})
 		require.NoError(t, err)
 		assert.NotContains(t, states, "nobody")
 	})
@@ -323,7 +323,7 @@ func TestGetCallStates(t *testing.T) {
 	t.Run("empty input returns empty map", func(t *testing.T) {
 		tr, _ := setupTracker(t)
 
-		states, err := tr.GetCallStates(ctx, nil, nil)
+		states, err := tr.GetCallStates(ctx, nil)
 		require.NoError(t, err)
 		assert.Empty(t, states)
 	})
@@ -336,7 +336,7 @@ func TestGetCallStates(t *testing.T) {
 		_, err = tr.AddCallRoom(ctx, "room2", []string{"c", "d"}, "Room 2")
 		require.NoError(t, err)
 
-		states, err := tr.GetCallStates(ctx, nil, []string{"a", "c"})
+		states, err := tr.GetCallStates(ctx, []string{"a", "c"})
 		require.NoError(t, err)
 
 		require.Contains(t, states, "a")

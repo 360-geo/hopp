@@ -163,13 +163,9 @@ func (u *UserProfile) GetRedisChannel() string {
 
 type UserWithActivity struct {
 	UserProfile
-	// Connected to the server from any device. With is_idle and on_phone,
-	// what the 1.3 desktop app and the 1.4 betas before beta.6 go by.
+	// Connected to the server from any device, so an invite into a call
+	// reaches them.
 	IsActive bool `json:"is_active"`
-	// Online, but their app reports no mouse or keyboard input for a while.
-	IsIdle bool `json:"is_idle"`
-	// Not connected, but a call rings their iPhone (a VoIP push).
-	OnPhone bool `json:"on_phone"`
 
 	// Whether they're at their computer: "active", "away" (their desktop
 	// app reports no input for a while) or "offline" (no desktop app

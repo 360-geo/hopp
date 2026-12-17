@@ -45,25 +45,6 @@ func NewSlackHandler(db *gorm.DB, cfg *config.Config, jwt common.JWTIssuer, redi
 	}
 }
 
-// getBotTokenForSlackTeam retrieves and decrypts the bot token for a Slack workspace.
-// This is a utility function used by participant add/remove operations.
-func (h *SlackHandler) getBotTokenForSlackTeam(slackTeamID string) (string, error) {
-	installation, err := models.GetSlackInstallationByTeamID(h.DB, slackTeamID)
-	if err != nil {
-		return "", fmt.Errorf("failed to get Slack installation: %w", err)
-	}
-	if installation == nil {
-		return "", fmt.Errorf("slack installation not found for team %s", slackTeamID)
-	}
-
-	botToken, err := models.DecryptToken(installation.BotAccessToken, h.Config.SlackApp.TokenEncryptionKey)
-	if err != nil {
-		return "", fmt.Errorf("failed to decrypt bot token: %w", err)
-	}
-
-	return botToken, nil
-}
-
 // StartSlackRoomCleanup starts the background goroutine that cleans up empty Slack rooms.
 // It checks LiveKit for actual participant count as the source of truth.
 func (h *SlackHandler) StartSlackRoomCleanup() {
@@ -531,96 +512,9 @@ func (h *SlackHandler) HandleInteraction(c echo.Context) error {
 	return c.String(http.StatusOK, "")
 }
 
-// GetSessionTokens handles GET /api/auth/slack/session/:sessionId/tokens
-// This endpoint returns LiveKit tokens for joining a Slack room.
-// It's called by the desktop app when handling a join-session deep-link.
-func (h *SlackHandler) GetSessionTokens(c echo.Context) error {
-	sessionID := c.Param("sessionId")
-
-	// Authenticate the user
-	user, isAuthenticated := getAuthenticatedUserFromJWTCommon(c, h.JwtIssuer, h.DB)
-	if !isAuthenticated {
-		return echo.NewHTTPError(http.StatusUnauthorized, "Authentication required")
-	}
-
-	// Get the room
-	room, err := models.GetRoomByID(h.DB, sessionID)
-	if err != nil {
-		c.Logger().Errorf("Failed to get room: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to load session")
-	}
-	if room == nil {
-		return echo.NewHTTPError(http.StatusNotFound, "Session not found")
-	}
-
-	if !sameTeam(user.TeamID, room.TeamID) {
-		c.Logger().Warnf("User %s (team %v) attempted to join Slack session from team %v",
-			user.ID, user.TeamID, room.TeamID)
-		return echo.NewHTTPError(http.StatusForbidden, "You don't have access to this session")
-	}
-
-	// Check if user has access (paid or active trial)
-	hasAccess, err := checkUserHasAccess(h.DB, user, h.Config.IsStripeEnabled())
-	if err != nil {
-		c.Logger().Error("Error getting user subscription: ", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to check subscription status")
-	}
-
-	if !hasAccess {
-		return c.JSON(http.StatusPaymentRequired, map[string]string{"error": "trial-ended"})
-	}
-
-	// Generate LiveKit tokens for this room
-	tokens, err := generateLiveKitTokens(&h.ServerState, room.ID, user)
-	if err != nil {
-		c.Logger().Errorf("Failed to generate tokens for session: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to generate tokens")
-	}
-
-	// For Slack rooms, add user as participant to the Slack call
-	if room.Type == models.RoomTypeSlack {
-		slackMeta := room.GetSlackMetadata()
-		if slackMeta != nil && slackMeta.SlackCallID != "" && slackMeta.SlackTeamID != "" {
-			// Run async so we don't block the token response
-			go func() {
-				botToken, err := h.getBotTokenForSlackTeam(slackMeta.SlackTeamID)
-				if err != nil {
-					h.logger.Warnf("Failed to get bot token for participant update: %v", err)
-					return
-				}
-				if err := addParticipantToSlackCall(botToken, slackMeta.SlackCallID, user); err != nil {
-					h.logger.Warnf("Failed to add participant to Slack call: %v", err)
-				} else {
-					h.logger.Infof("Added user %s as participant to Slack call %s", user.ID, slackMeta.SlackCallID)
-				}
-			}()
-		} else {
-			h.logger.Warnf("Failed to get Slack metadata for participant update (room %s)", room.ID)
-		}
-	}
-
-	// Clear LastParticipantLeftAt since someone is joining
-	if room.LastParticipantLeftAt != nil {
-		room.LastParticipantLeftAt = nil
-		h.DB.Save(room)
-	}
-
-	if h.CallState != nil {
-		h.logger.Infof("callstate: AddUserToRoom userID=%s roomID=%s", user.ID, room.ID)
-		if _, err := h.CallState.AddUserToRoom(c.Request().Context(), room.ID, user.ID, room.Name); err != nil {
-			h.logger.Warnf("callstate.AddUserToRoom error: %v", err)
-		}
-	}
-
-	c.Logger().Infof("Generated tokens for user %s joining session %s", user.ID, sessionID)
-
-	return c.JSON(http.StatusOK, tokens)
-}
-
 // JoinPairingSession handles GET /api/slack/join/:sessionId
 // This endpoint validates the room exists and redirects to the web-app's
-// /slack/join/:sessionId route, which handles authentication and deep-links
-// to the desktop app with the necessary tokens.
+// /slack/join/:sessionId route, which signs them in and opens the room.
 func (h *SlackHandler) JoinPairingSession(c echo.Context) error {
 	sessionID := c.Param("sessionId")
 
@@ -633,7 +527,6 @@ func (h *SlackHandler) JoinPairingSession(c echo.Context) error {
 	}
 
 	// Redirect to the web-app's Slack join page
-	// The web-app will handle authentication and deep-link to the desktop app
 	webAppURL := fmt.Sprintf("https://%s/slack/join/%s", h.Config.Server.DeployDomain, room.ID)
 	return c.Redirect(http.StatusFound, webAppURL)
 }
@@ -650,47 +543,6 @@ func newSlackClient(botToken string) *slack.Client {
 		Timeout: 10 * time.Second,
 	}
 	return slack.New(botToken, slack.OptionHTTPClient(httpClient))
-}
-
-// lookupSlackUserByEmail looks up a Slack user by email using the users.lookupByEmail API.
-// Returns the Slack user ID if found, or empty string if not found.
-func lookupSlackUserByEmail(botToken, email string) (string, error) {
-	api := newSlackClient(botToken)
-	user, err := api.GetUserByEmail(email)
-	if err != nil {
-		return "", err
-	}
-	return user.ID, nil
-}
-
-// addParticipantToSlackCall adds a user as a participant to a Slack call.
-// It first tries to look up the user's Slack ID by email. If found, uses the native
-// Slack user format (which enables automatic status updates). Falls back to external
-// user format if the email lookup fails.
-func addParticipantToSlackCall(botToken, callID string, user *models.UserProfile) error {
-	api := newSlackClient(botToken)
-
-	var participant slack.CallParticipant
-
-	// Try to look up the Slack user by their Hopp email
-	slackUserID, lookupErr := lookupSlackUserByEmail(botToken, user.Email)
-	if lookupErr == nil && slackUserID != "" {
-		// Found the Slack user - use native format for automatic status updates
-		participant = slack.CallParticipant{
-			SlackID: slackUserID,
-		}
-	} else {
-		// Slack user not found - fall back to external user format
-		participant = slack.CallParticipant{
-			ExternalID:  user.ID,
-			DisplayName: user.GetDisplayName(),
-		}
-		if user.AvatarURL != "" {
-			participant.AvatarURL = user.AvatarURL
-		}
-	}
-
-	return api.CallAddParticipants(callID, []slack.CallParticipant{participant})
 }
 
 // createSlackCall creates a call using Slack's Calls API for native call UI
@@ -720,100 +572,8 @@ func (h *SlackHandler) createSlackCall(botToken, externalID, createdBySlackUserI
 	return &SlackCall{ID: call.ID}, nil
 }
 
-// removeParticipantFromSlackCall removes a user from a Slack call.
-// It uses the user's email to look up their Slack ID, falling back to external_id.
-func removeParticipantFromSlackCall(botToken, callID string, user *models.UserProfile) error {
-	api := newSlackClient(botToken)
-
-	var participant slack.CallParticipant
-
-	// Try to look up the Slack user by email
-	slackUserID, lookupErr := lookupSlackUserByEmail(botToken, user.Email)
-	if lookupErr == nil && slackUserID != "" {
-		participant = slack.CallParticipant{
-			SlackID: slackUserID,
-		}
-	} else {
-		// Fall back to external user format
-		// Note: DisplayName is required alongside ExternalID for the Slack API
-		participant = slack.CallParticipant{
-			ExternalID:  user.ID,
-			DisplayName: user.GetDisplayName(),
-		}
-	}
-
-	return api.CallRemoveParticipants(callID, []slack.CallParticipant{participant})
-}
-
 // endSlackCall ends a Slack call using the calls.end API.
 func endSlackCall(botToken, callID string) error {
 	api := newSlackClient(botToken)
 	return api.EndCall(callID, slack.EndCallParameters{})
-}
-
-// LeaveRoom handles POST /api/auth/room/:id/leave
-// This endpoint is called when a user leaves a room.
-// For Slack rooms, it removes the user from the Slack call and updates LastParticipantLeftAt.
-// This could move to the regular handlers, but for now we only use it for Slack rooms, will revisit.
-func (h *SlackHandler) LeaveRoom(c echo.Context) error {
-	roomID := c.Param("id")
-
-	// Authenticate the user
-	user, isAuthenticated := getAuthenticatedUserFromJWTCommon(c, h.JwtIssuer, h.DB)
-	if !isAuthenticated {
-		return echo.NewHTTPError(http.StatusUnauthorized, "Authentication required")
-	}
-
-	// Get the room
-	room, err := models.GetRoomByID(h.DB, roomID)
-	if err != nil {
-		c.Logger().Errorf("Failed to get room: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to load room")
-	}
-	if room == nil {
-		return echo.NewHTTPError(http.StatusNotFound, "Room not found")
-	}
-
-	// For Slack rooms, remove the user from the Slack call
-	if room.Type == models.RoomTypeSlack {
-		h.logger.Infof("leaving Slack room: %s - User %s", roomID, user.ID)
-		slackMeta := room.GetSlackMetadata()
-		if slackMeta != nil && slackMeta.SlackCallID != "" && slackMeta.SlackTeamID != "" {
-			// Run async so we don't block the leave response
-			go func() {
-				botToken, err := h.getBotTokenForSlackTeam(slackMeta.SlackTeamID)
-				if err != nil {
-					h.logger.Warnf("Failed to get bot token for participant removal: %v", err)
-					return
-				}
-				if err := removeParticipantFromSlackCall(botToken, slackMeta.SlackCallID, user); err != nil {
-					h.logger.Warnf("Failed to remove participant from Slack call: %v", err)
-				} else {
-					h.logger.Infof("Removed user %s from Slack call %s", user.ID, slackMeta.SlackCallID)
-				}
-			}()
-		} else {
-			h.logger.Warnf("Failed to get Slack metadata for participant removal for team %v", user.TeamID)
-		}
-	}
-
-	if h.CallState != nil {
-		h.logger.Infof("callstate: RemoveUser userID=%s roomID=%s", user.ID, roomID)
-		if _, _, _, err := h.CallState.RemoveUser(c.Request().Context(), user.ID); err != nil {
-			h.logger.Warnf("callstate.RemoveUser error: %v", err)
-		}
-	}
-
-	broadcastPresenceChanged(c, &h.ServerState, user.ID)
-
-	// Update LastParticipantLeftAt
-	now := time.Now()
-	room.LastParticipantLeftAt = &now
-	if err := h.DB.Save(room).Error; err != nil {
-		c.Logger().Warnf("Failed to update room LastParticipantLeftAt: %v", err)
-	}
-
-	c.Logger().Infof("User %s left room %s", user.ID, roomID)
-
-	return c.NoContent(http.StatusOK)
 }

@@ -688,42 +688,6 @@ func (h *AuthHandler) ResetPassword(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]string{"message": "Your password has been changed. You can now use it to log in."})
 }
 
-func (h *AuthHandler) UserPage(c echo.Context) error {
-
-	sess, err := session.Get("session", c)
-	if err != nil {
-		return c.String(http.StatusInternalServerError, "Failed to get session")
-	}
-
-	// Check if the user came from the app
-	redirectToApp, ok := sess.Values["redirect_to_app"].(bool)
-	shouldRedirect := ok && redirectToApp
-
-	// If we need to redirect, clean up the session first
-	if shouldRedirect {
-		delete(sess.Values, "redirect_to_app")
-		if err := sess.Save(c.Request(), c.Response()); err != nil {
-			return c.String(http.StatusInternalServerError, "Failed to save session")
-		}
-	}
-
-	user := &models.User{}
-	h.DB.Where("email = ?", sess.Values["email"].(string)).First(user)
-
-	// Pass the redirect flag to the template
-	data := map[string]interface{}{
-		"User":           user,
-		"ShouldRedirect": shouldRedirect,
-	}
-
-	err = c.Render(http.StatusOK, "user.html", data)
-	if err != nil {
-		c.Logger().Error(err)
-	}
-
-	return err
-}
-
 // AuthenticateApp is an endpoint that will be create a
 // JWT token to be used by the app
 func (h *AuthHandler) AuthenticateApp(c echo.Context) error {
@@ -1421,28 +1385,6 @@ func (h *AuthHandler) GetLivekitServerURL(c echo.Context) error {
 	})
 }
 
-// SubscribeToLinuxWaitingList subscribes the user to the Linux waiting list
-// and unsubscribes from marketing emails
-func (h *AuthHandler) SubscribeToLinuxWaitingList(c echo.Context) error {
-	// Full row: this handler mutates the JSON `email_subscriptions` column, which
-	// is not part of the slim UserProfile.
-	user, isAuthenticated := h.getAuthenticatedFullUserFromJWT(c)
-	if !isAuthenticated {
-		return c.String(http.StatusUnauthorized, "Unauthorized request")
-	}
-
-	user.EmailSubscriptions.LinuxWaitingList = true
-	user.EmailSubscriptions.MarketingEmails = false
-
-	if err := h.DB.Save(user).Error; err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to update user preferences")
-	}
-
-	return c.JSON(http.StatusOK, map[string]string{
-		"message": "Successfully subscribed to Linux waiting list",
-	})
-}
-
 // ChangeTeam allows a logged-in user to change teams using an invitation UUID.
 // It validates the user has no teammates before allowing the change
 func (h *AuthHandler) ChangeTeam(c echo.Context) error {
@@ -1640,47 +1582,6 @@ func (h *AuthHandler) UnsubscribeUser(c echo.Context) error {
 	return echo.NewHTTPError(http.StatusMethodNotAllowed, "Method not allowed")
 }
 
-// SubmitFeedback handles post-call feedback submissions
-func (h *AuthHandler) SubmitFeedback(c echo.Context) error {
-	user, isAuthenticated := h.getAuthenticatedUserFromJWT(c)
-	if !isAuthenticated {
-		return echo.NewHTTPError(http.StatusUnauthorized, "Unauthorized")
-	}
-
-	feedback := new(models.Feedback)
-	if err := c.Bind(feedback); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
-	}
-
-	if err := c.Validate(feedback); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
-	}
-
-	// Set the participant ID from the authenticated user
-	feedback.ParticipantID = user.ID
-
-	if err := h.DB.Create(feedback).Error; err != nil {
-		c.Logger().Error("Failed to create feedback:", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to save feedback")
-	}
-
-	// Send Telegram notification
-	scoreEmojis := []string{"😡", "😕", "😐", "😊", "🤩"}
-	scoreEmoji := scoreEmojis[feedback.Score-1]
-
-	feedbackSuffix := ""
-	if feedback.Feedback != "" {
-		feedbackSuffix = fmt.Sprintf("\nFeedback: %s", feedback.Feedback)
-	}
-
-	_ = notifications.SendTelegramNotification(
-		fmt.Sprintf("📝 Call Feedback\nUser: %s\nScore: %d/5 %s%s",
-			user.ID, feedback.Score, scoreEmoji, feedbackSuffix),
-		h.Config)
-
-	return c.NoContent(http.StatusCreated)
-}
-
 // GetRoomsPresence returns a map of room IDs to arrays of participant IDs currently in each room.
 // This endpoint queries LiveKit to determine who is currently connected to each room.
 //
@@ -1732,7 +1633,7 @@ func (h *AuthHandler) GetRoomsPresence(c echo.Context) error {
 			continue
 		}
 
-		// Dedupe participants by user ID (each user can have audio/video/camera identities)
+		// Dedupe participants by user ID (each user can have an audio and a video identity)
 		seenUserIDs := make(map[string]bool)
 		for _, p := range participants.Participants {
 			userID, err := livekitutil.ExtractUserIDFromIdentity(p.Identity)
@@ -1775,7 +1676,7 @@ func (h *AuthHandler) GetCallsPresence(c echo.Context) error {
 		userIDs = append(userIDs, t.ID)
 	}
 
-	presence, err := h.CallState.GetCallStates(c.Request().Context(), h.DB, userIDs)
+	presence, err := h.CallState.GetCallStates(c.Request().Context(), userIDs)
 	if err != nil {
 		c.Logger().Errorf("GetCallStates error: %v", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to get call presence")

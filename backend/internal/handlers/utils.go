@@ -79,7 +79,6 @@ func generateLiveKitTokens(s *common.ServerState, roomName string, participant *
 	// Create an access token (make sure these are loaded from your config)
 	videoID := fmt.Sprintf("room:%s:%s:video", roomName, participant.ID)
 	audioID := fmt.Sprintf("room:%s:%s:audio", roomName, participant.ID)
-	cameraID := fmt.Sprintf("room:%s:%s:camera", roomName, participant.ID)
 
 	video := auth.
 		NewAccessToken(s.Config.Livekit.APIKey, s.Config.Livekit.Secret).
@@ -104,16 +103,6 @@ func generateLiveKitTokens(s *common.ServerState, roomName string, participant *
 			CanUpdateOwnMetadata: &[]bool{true}[0],
 		})
 
-	camera := auth.
-		NewAccessToken(s.Config.Livekit.APIKey, s.Config.Livekit.Secret).
-		SetIdentity(cameraID).
-		SetValidFor(24 * time.Hour).
-		SetName(participant.GetDisplayName() + " " + "camera").
-		SetVideoGrant(&auth.VideoGrant{
-			RoomJoin: true,
-			Room:     roomName,
-		})
-
 	videoToken, err := video.ToJWT()
 	if err != nil {
 		return livekitutil.LivekitTokenSet{}, fmt.Errorf("creating video token: %w", err)
@@ -124,16 +113,10 @@ func generateLiveKitTokens(s *common.ServerState, roomName string, participant *
 		return livekitutil.LivekitTokenSet{}, fmt.Errorf("creating audio token: %w", err)
 	}
 
-	cameraToken, err := camera.ToJWT()
-	if err != nil {
-		return livekitutil.LivekitTokenSet{}, fmt.Errorf("creating camera token: %w", err)
-	}
-
 	// Return the tokens
 	return livekitutil.LivekitTokenSet{
-		VideoToken:  videoToken,
-		AudioToken:  audioToken,
-		CameraToken: cameraToken,
+		VideoToken: videoToken,
+		AudioToken: audioToken,
 	}, nil
 }
 

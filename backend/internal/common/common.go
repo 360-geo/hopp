@@ -36,13 +36,6 @@ type SocialAuthProvider interface {
 	CompleteUserAuth(res http.ResponseWriter, req *http.Request) (goth.User, error)
 }
 
-type AuthHandler interface {
-	SocialLoginCallback(c echo.Context) error
-	SocialLogin(c echo.Context) error
-	ManualSignUp(c echo.Context) error
-	UserPage(c echo.Context) error
-}
-
 type ServerState struct {
 	Echo        *echo.Echo
 	Config      *config.Config

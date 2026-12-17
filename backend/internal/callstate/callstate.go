@@ -148,7 +148,7 @@ func (t *Tracker) ClearPending(ctx context.Context, roomName string) error {
 // GetCallStates projects the room-centric snapshot into the per-user API shape
 // for the requested users. The db param is unused (display names are resolved by
 // the reconcile loop) but kept for call-site compatibility.
-func (t *Tracker) GetCallStates(ctx context.Context, _ *gorm.DB, userIDs []string) (map[string]CallPresence, error) {
+func (t *Tracker) GetCallStates(ctx context.Context, userIDs []string) (map[string]CallPresence, error) {
 	result := make(map[string]CallPresence, len(userIDs))
 	if len(userIDs) == 0 {
 		return result, nil
