@@ -353,7 +353,7 @@ private struct CallCard: View {
         }
     }
 
-    /// "Jaco's", or "their" when more than one shares; nil when nobody does.
+    /// "Alice's", or "their" when more than one shares; nil when nobody does.
     private var othersSharingName: String? {
         let sharers = model.others.filter(\.isScreensharing)
         guard let sharer = sharers.first else { return nil }

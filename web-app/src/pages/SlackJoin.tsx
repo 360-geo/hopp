@@ -9,8 +9,7 @@ import { AlertTriangle } from "lucide-react";
 type SessionStatus = "loading" | "ended" | "not_found" | "forbidden" | "error";
 
 /**
- * TODO(@konsalex):.
- * We should hit the rooms API list to get this, with a filtering by session ID.
+ * TODO: We should hit the rooms API list to get this, with a filtering by session ID.
  * Currently the "api/auth/room/:ID" endpoint returns the non-temp rooms and the room GET gets tokens for the room back.
  *
  * Flow:
@@ -135,13 +134,7 @@ export function SlackJoin() {
         <div className="text-center max-w-md">
           <div className="text-4xl mb-4">❌</div>
           <h1 className="text-2xl font-semibold mb-2">Unable to Join Session</h1>
-          <p className="text-gray-600 mb-4">
-            We couldn't connect to this session. Please try again or report a bug to{" "}
-            <a className="link" href="https://github.com/gethopp/hopp/issues" target="_blank" rel="noreferrer">
-              Hopp's GitHub repository
-            </a>
-            .
-          </p>
+          <p className="text-gray-600 mb-4">We couldn't connect to this session. Please try again.</p>
           <div className="flex gap-2 justify-center">
             <Button onClick={() => window.location.reload()}>Try Again</Button>
             <Button variant="outline" onClick={() => navigate("/dashboard")}>

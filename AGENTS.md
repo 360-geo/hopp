@@ -4,6 +4,18 @@
 
 Hopp is an open-source pair programming app with screen sharing, remote control, and multi-user rooms. Native Apple apps (SwiftUI/AppKit) on a shared Rust engine, a Go backend, and a Rust process for screen sharing and remote control.
 
+This is 360GEO's own version, forked from `gethopp/hopp`. Nothing goes back upstream, so don't keep code, names or structure the way they are just to stay close to it.
+
+## This Repository Is Public
+
+It has to stay public (AGPL-3.0), and so do its commits, pull requests, releases and CI logs. Never put in any of them:
+
+- Names of colleagues or customers, email addresses, or what was said or seen in someone's call. In tests, examples and comments use Alice and Bob, and `example.com`. Describe a bug by what happens, not by who had it.
+- Addresses of our servers (host names, IPs, Tailscale names), ids of users or rooms, or pieces of real logs.
+- Secrets. They live in GitHub Actions secrets and the server's `.env`.
+
+Hopp sends no telemetry: no analytics, error reporting or notifications to outside services. Don't add any.
+
 ## Directory Structure
 
 - `backend/` — Go API server (Echo, PostgreSQL, Redis)
@@ -16,7 +28,7 @@ Hopp is an open-source pair programming app with screen sharing, remote control,
 ## Tech Stack
 
 - **Monorepo**: Yarn 4 workspaces, Node.js v20, Taskfile as primary entrypoint
-- **Backend**: Go 1.25, Echo, PostgreSQL, Redis, GORM, JWT auth, Stripe, Sentry, LiveKit server SDK
+- **Backend**: Go 1.25, Echo, PostgreSQL, Redis, GORM, JWT auth, Stripe, LiveKit server SDK
 - **Apple apps**: Swift, SwiftUI + AppKit (Mac), CallKit (iPhone); XcodeGen
 - **Engine**: Rust, UniFFI bindings for Swift; LiveKit on iPhone, signalling only on the Mac
 - **Core**: Rust — screen capture, remote input, LiveKit streaming, camera window and screensharing window (winit + iced + wgpu, native OS windows)

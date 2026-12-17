@@ -78,17 +78,9 @@ export function AuthenticationDialog({
                 onClick={handleCopyToken}
                 className="font-medium text-primary hover:text-primary/80 underline cursor-pointer"
               >
-                click copy auth token
+                copy the token
               </button>{" "}
-              and check{" "}
-              <a
-                className="font-medium text-primary hover:text-primary/80 underline"
-                href="https://translucent-science-2ca.notion.site/How-to-authenticate-application-1f05bf4b0b4d809d8dacf9ee2ebb42f7?pvs=4"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                our docs on how to manually authenticate the application
-              </a>
+              and paste it in Hopp.
             </p>
           </div>
         </div>

@@ -1,8 +1,7 @@
 name: Publish 360Geo Backend Image
 
 # Builds the backend (with the web app baked in) into
-# ghcr.io/360-geo/hopp-backend, for our own server. Upstream's
-# publish-backend-image.yml pushes to their Docker Hub account instead.
+# ghcr.io/360-geo/hopp-backend, for our own server.
 #
 # Tags: the release tag (v1.3.0), "latest" for full releases, and "main" for
 # a manual run from main. On the server, point the backend service at it in
@@ -12,7 +11,7 @@ name: Publish 360Geo Backend Image
 #     backend:
 #       image: ghcr.io/360-geo/hopp-backend:latest
 #
-# Runs on our own CI server (georizon_next's ci/self-hosted-runner): the web
+# Runs on our own CI server: the web
 # app builds on a gz-ci runner, the image in the server's BuildKit, whose
 # cache keeps Go's modules and build cache between runs (the cache mounts in
 # backend/Dockerfile). Only for tags and manual runs, never for pull requests.
@@ -56,8 +55,6 @@ jobs:
 
       - name: Build web-app
         run: yarn workspace web-app build
-        env:
-          VITE_DISABLE_TELEMETRY: "true"
 
       - name: Keep the built web app for the image
         uses: actions/upload-artifact@v4
@@ -86,7 +83,7 @@ jobs:
       - run: mv web-app-dist/index.html backend/web/web-app.html
 
       # The build runs in the server's BuildKit daemon, through the socket
-      # the runner container mounts; see georizon_next's deploy.yml.
+      # the runner container mounts.
       - name: Use the server's BuildKit
         uses: docker/setup-buildx-action@v4
         with:
@@ -118,7 +115,7 @@ jobs:
           fi
           echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
 
-      # amd64 only: our server (root@hopp) is x86_64, and so is the
+      # amd64 only: our server is x86_64, and so is the
       # BuildKit host, which then needs no emulation.
       - name: Build and push Docker image
         uses: docker/build-push-action@v6

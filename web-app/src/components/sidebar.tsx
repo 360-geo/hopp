@@ -58,16 +58,6 @@ function RoomsBetaBanner() {
         <br />
         But you can still see your teammates cursors.
       </p>
-      <div className="mt-3">
-        <a
-          href="https://docs.gethopp.app/features/rooms/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-xs font-medium text-blue-600 hover:text-blue-700 hover:underline"
-        >
-          Read the docs
-        </a>
-      </div>
     </div>
   );
 }

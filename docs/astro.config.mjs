@@ -9,7 +9,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: "Hopp Documentation",
-      social: [{ icon: "github", label: "GitHub", href: "https://github.com/gethopp/hopp" }],
+      social: [{ icon: "github", label: "GitHub", href: "https://github.com/360-geo/hopp" }],
       logo: {
         light: "./src/assets/logo-light.png",
         dark: "./src/assets/logo-dark.png",
@@ -35,10 +35,7 @@ export default defineConfig({
         },
         {
           label: "Open Source",
-          items: [
-            { label: "Contribute", slug: "open-source/contribute" },
-            { label: "Self-Hosting", slug: "open-source/self-hosting" },
-          ],
+          items: [{ label: "Self-Hosting", slug: "open-source/self-hosting" }],
         },
         {
           label: "Features",
@@ -58,10 +55,6 @@ export default defineConfig({
         {
           label: "Integrations",
           items: [{ label: "Slack", slug: "integrations/slack" }],
-        },
-        {
-          label: "Community",
-          items: [{ label: "FAQ", slug: "faq" }],
         },
       ],
       components: {

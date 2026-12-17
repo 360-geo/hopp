@@ -17,44 +17,9 @@ import { toast } from "react-hot-toast";
 import { useCookies } from "react-cookie";
 import { CgSpinner } from "react-icons/cg";
 import { useAPI } from "@/hooks/useQueryClients";
-import { AnimatedTooltip } from "@/components/ui/animated-tooltip";
 import { Turnstile, TurnstileHandle } from "@/components/Turnstile";
 import { isTurnstileEnabled } from "@/lib/turnstile";
 import { appHandoffPath, appTargetFrom } from "@/lib/open-app";
-
-const people = [
-  {
-    id: 1,
-    name: "Umair M.",
-    designation: "Software Engineer @ SAP",
-    image: "https://gethopp.app/images/testimonials/Umair.jpg",
-    quote: (
-      <div>
-        <b>The screen pairing quality is unmatched and crystal clear</b>, far better than any alternative. It's rare to
-        see such a polished product launch, and I genuinely recommend it.
-      </div>
-    ),
-  },
-  {
-    id: 2,
-    name: "Markus Schicker",
-    designation: "CIO at Outbank GmbH",
-    image: "https://gethopp.app/images/testimonials/Markus.jpg",
-    quote: (
-      <div>
-        As we do pair programming a lot and had very bad experiences with other "standard" tools regarding lagging and
-        screen sharing quality, Hopp really rescued us. Fast, reliable, superb quality without any lags.
-      </div>
-    ),
-  },
-  {
-    id: 3,
-    name: "Vivek Vardhan",
-    designation: "CEO & Co-Founder at Tryft.io",
-    image: "https://gethopp.app/images/testimonials/Vivek_Vardhan.jpeg",
-    quote: <div>P.S. Hopp is brilliant and we absolutely love it 😊</div>,
-  },
-];
 
 interface AuthResponse {
   token: string;
@@ -448,21 +413,8 @@ export function LoginForm({ className, isInvitation = false, ...props }: LoginFo
                 Low-latency, crisp quality and everything you need to stay in the flow while pairing
               </p>
             </div>
-            {/* <img
-              src={LoginScreen}
-              alt="Hopp Login Interface"
-              className="w-full h-auto mx-0 object-contain flex-shrink"
-            /> */}
             <div className="flex-1 flex items-center justify-center min-h-0 w-full px-4 shrink">
               <img src={LoginScreen} alt="Hopp Login Interface" className="w-auto h-full object-contain" />
-            </div>
-
-            <div className="justify-self-end mt-auto w-full text-center shrink-0">
-              <p className="text-purple-200 text-sm mb-4">What engineers say about Hopp</p>
-
-              <div className="flex justify-center items-center gap-0">
-                <AnimatedTooltip items={people} />
-              </div>
             </div>
           </div>
         </div>

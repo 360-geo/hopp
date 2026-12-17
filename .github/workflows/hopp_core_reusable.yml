@@ -56,8 +56,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     needs: check-files
     if: ${{ needs.check-files.outputs.core-changed == 'true' || github.event_name == 'workflow_dispatch' }}
-    # Apple Silicon only, like the releases (release.yml). Upstream also
-    # builds Windows and Intel Macs; their Windows jobs fail on this fork.
+    # Apple Silicon only, like the releases (release.yml).
     strategy:
       matrix:
         include:

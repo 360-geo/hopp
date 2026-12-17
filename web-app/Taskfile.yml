@@ -26,13 +26,6 @@ tasks:
             echo "✓ Copied web app to backend"
         done
 
-  build-prod:
-    desc: Builds the web app for production
-    cmds:
-      - yarn build
-    env:
-      VITE_API_BASE_URL: pair.gethopp.app
-
   inject-to-backend:
     desc: Injects the web app into the backend
     vars:

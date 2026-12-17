@@ -558,7 +558,7 @@ mod tests {
         let parse = |json: serde_json::Value| -> Teammate { serde_json::from_value(json).unwrap() };
         let base = |extra: serde_json::Value| {
             let mut teammate = serde_json::json!({
-                "id": "usr_1", "first_name": "Joost", "last_name": "", "avatar_url": null,
+                "id": "usr_1", "first_name": "Alice", "last_name": "", "avatar_url": null,
             });
             teammate
                 .as_object_mut()
@@ -567,26 +567,26 @@ mod tests {
             teammate
         };
 
-        let joost = parse(base(serde_json::json!({
+        let alice = parse(base(serde_json::json!({
             "is_active": true, "desktop": "offline", "phone": true,
         })));
-        assert_eq!(joost.presence, Presence::Mobile, "the iPhone app open");
-        assert!(joost.is_active);
-        assert_eq!(joost.email, "", "no address from the server");
-        let joost = parse(base(serde_json::json!({ "email": "joost@example.com" })));
-        assert_eq!(joost.email, "joost@example.com");
-        let joost = parse(base(serde_json::json!({
+        assert_eq!(alice.presence, Presence::Mobile, "the iPhone app open");
+        assert!(alice.is_active);
+        assert_eq!(alice.email, "", "no address from the server");
+        let alice = parse(base(serde_json::json!({ "email": "alice@example.com" })));
+        assert_eq!(alice.email, "alice@example.com");
+        let alice = parse(base(serde_json::json!({
             "is_active": true, "desktop": "away", "away_since": 1_700_000_000, "phone": true,
         })));
-        assert_eq!(joost.presence, Presence::Away);
-        assert_eq!(joost.away_since, Some(1_700_000_000));
-        let joost = parse(base(serde_json::json!({ "desktop": "offline" })));
-        assert_eq!(joost.presence, Presence::Offline);
-        let joost = parse(base(serde_json::json!({
+        assert_eq!(alice.presence, Presence::Away);
+        assert_eq!(alice.away_since, Some(1_700_000_000));
+        let alice = parse(base(serde_json::json!({ "desktop": "offline" })));
+        assert_eq!(alice.presence, Presence::Offline);
+        let alice = parse(base(serde_json::json!({
             "is_active": true, "desktop": "active", "away_since": 1_700_000_000,
         })));
-        assert_eq!(joost.presence, Presence::Online);
-        assert_eq!(joost.away_since, None);
+        assert_eq!(alice.presence, Presence::Online);
+        assert_eq!(alice.away_since, None);
     }
 
     #[test]

@@ -1,99 +1,36 @@
-<div align="center">
-
 # Hopp
 
-Open source screen sharing built for developers. Pair program with sub-100ms latency. The OSS Tuple alternative.
+Pair programming with screen sharing, remote control and rooms: native Mac and iPhone apps, on your own server.
 
-<img src="./docs/src/assets/banner.png" alt="Hopp" />
-
-[Website](https://gethopp.app) · [Download](https://github.com/gethopp/hopp/releases/latest) · [Sign up](https://pair.gethopp.app/login) · [Docs](https://docs.gethopp.app) · [Self-host](#self-host) · [Discord](https://discord.gg/TKRpS3aMn9) · [Twitter](https://x.com/gethopp_app)
-
-[![Discord](https://img.shields.io/discord/1348693269013467167?color=7289da&label=Discord&logo=discord&logoColor=ffffff)](https://discord.gg/TKRpS3aMn9)
-[![License](https://img.shields.io/github/license/gethopp/hopp)](https://github.com/gethopp/hopp/blob/main/LICENSE.md)
-![Powered by LiveKit](https://img.shields.io/badge/powered-by%20LiveKit-blue.svg?labelColor=212121&logo=data:image/svg%2bxml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGcgY2xpcC1wYXRoPSJ1cmwoI2NsaXAwXzQyODRfMzM1ODUpIj4KPHBhdGggZD0iTTE0LjQwMDQgOS41OTk2MUg5LjU5OTYxVjE0LjQwMDRIMTQuNDAwNFY5LjU5OTYxWiIgZmlsbD0id2hpdGUiLz4KPHBhdGggZD0iTTE5LjIwMTEgNC44MDA3OEgxNC40MDA0VjkuNjAxNTNIMTkuMjAxMVY0LjgwMDc4WiIgZmlsbD0id2hpdGUiLz4KPHBhdGggZD0iTTE5LjIwMTEgMTQuNDAwNEgxNC40MDA0VjE5LjIwMTFIMTkuMjAxMVYxNC40MDA0WiIgZmlsbD0id2hpdGUiLz4KPHBhdGggZD0iTTI0IDBIMTkuMTk5MlY0LjgwMDc1SDI0VjBaIiBmaWxsPSJ3aGl0ZSIvPgo8cGF0aCBkPSJNMjQgMTkuMTk5MkgxOS4xOTkyVjI0SDI0VjE5LjE5OTJaIiBmaWxsPSJ3aGl0ZSIvPgo8cGF0aCBkPSJNNC44MDA3NSAxOS4xOTkyVjE0LjQwMDRWOS41OTk2MlY0LjgwMDc1VjBIMFY0LjgwMDc1VjkuNTk5NjJWMTQuNDAwNFYxOS4xOTkyVjI0SDQuODAwNzVIOS41OTk2M0gxNC40MDA0VjE5LjE5OTJIOS41OTk2M0g0LjgwMDc1WiIgZmlsbD0id2hpdGUiLz4KPC9nPgo8ZGVmcz4KPGNsaXBQYXRoIGlkPSJjbGlwMF80Mjg0XzMzNTg1Ij4KPHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSJ3aGl0ZSIvPgo8L2NsaXBQYXRoPgo8L2RlZnM+Cjwvc3ZnPgo=)
-[![Pairing with Hopp](https://gethopp.app/git/hopp-shield.svg?ref=hopp-repo)](https://gethopp.app)
-
-</div>
+This is 360GEO's fork of [Hopp](https://github.com/gethopp/hopp) by Costa Alexoglou and Iason Paraskevopoulos, which it left in November 2026. The two have gone their own way since: the Tauri desktop app made way for native apps, and changes don't go back upstream.
 
 <p align="center">
-  <img src="./docs/src/assets/demo.gif" alt="Hopp pair programming demo" width="800" />
+  <img src="./docs/src/assets/view.png" alt="A shared screen in Hopp" width="800" />
 </p>
 
-<p align="center">
-  <img src="./docs/src/assets/view.png" alt="Hopp screen sharing quality" width="800" />
-</p>
+## Get it
 
-Hopp is an open source pair programming app and screen sharing tool built for developers. Whether you're looking for a Tuple alternative for remote pair programming, a self-hosted solution for your team, or an open source Pop / Drovio / Coscreen alternative — Hopp delivers sub-100ms latency with native desktop performance. Native Mac and iPhone apps on Rust, with WebRTC infrastructure powered by [LiveKit](https://livekit.io).
+- **Mac** (Apple silicon, macOS 14 or later): [Hopp.dmg of the latest release](https://github.com/360-geo/hopp/releases/latest/download/Hopp.dmg). It updates itself.
+- **iPhone**: through TestFlight, by invitation.
+- **Server**: `selfhost/` has a Docker Compose setup with Postgres, Redis, LiveKit and Caddy. See [self-hosting](docs/src/content/docs/open-source/self-hosting.md).
 
-## Try Hopp
+The apps, the web app and the server send no usage data or error reports to anyone.
 
-1. **Download the desktop app** — [macOS (stable)](https://github.com/gethopp/hopp/releases/latest) or [Windows (alpha)](https://github.com/gethopp/hopp/releases/latest)
-2. **Pick your backend**:
-   - **Managed cloud** — [sign up at gethopp.app](https://gethopp.app) (14 days free trial)
-   - **Self-host** — run your own backend, no sign up needed, see [Self-host](#self-host) below
-3. **Click your teammate and start pairing** — no link sharing, no setup
+## What's where
 
-## Why Hopp
+| Path                    | What                                                                    |
+| ----------------------- | ----------------------------------------------------------------------- |
+| `apple/`                | Native Mac and iPhone apps (Swift)                                      |
+| `engine/`               | Engine shared by the Apple apps (Rust, UniFFI)                          |
+| `core/`                 | Screen capture, remote control and calls on the Mac (Rust, `hopp_core`) |
+| `backend/`              | API server (Go, Postgres, Redis)                                        |
+| `web-app/`              | Web dashboard, and rooms in the browser (React)                         |
+| `selfhost/`             | Docker Compose setup for the server                                     |
+| `docs/`                 | Documentation site (Astro)                                              |
+| `livekit-local-server/` | LiveKit for development                                                 |
 
-- ⚡ **Latency-tuned WebRTC** — [We optimised WebRTC](https://gethopp.app/blog/latency-exploration) for the best screen sharing experience
-- 👥 **Mob programming up to 10** — join a room and start pairing instantly
-- 🔗 **One-click pairing** — no more sharing links over chat
-- 🖥️ **Native desktop** — Swift + Rust, low CPU overhead
-- 🪟 **Open source + self-hostable** — full source, run it on your own infra
+[AGENTS.md](AGENTS.md) says how to build and test each part.
 
-## Self-host
+## License
 
-```bash
-git clone https://github.com/gethopp/hopp.git
-cd hopp/selfhost
-cp .env.example .env   # edit DOMAIN + secrets
-docker compose up -d   # for localhost see full guide in selfhost/README.md
-```
-
-Includes Postgres, Redis, LiveKit, and Caddy auto-TLS. Full guide: [docs.gethopp.app/open-source/self-hosting](https://docs.gethopp.app/open-source/self-hosting/).
-
-## Paid Cloud supports development
-
-Hopp is independent and funded by Cloud subscribers. The managed plan at [gethopp.app](https://gethopp.app) gives you Hopp without the ops, and every subscription pays for further development of the OSS app you're reading about.
-
-## Supported Platforms
-
-**macOS** (stable) · **Windows** (alpha) · **Linux** (planned)
-
-## Roadmap
-
-- [ ] Dynamic codec selection + adaptive streaming resolution
-- [ ] Key bindings
-- [ ] Linux support
-- [ ] Windows full support
-
-## Repo map
-
-| Path | What |
-| --- | --- |
-| `apple/` | Native Mac and iPhone apps (Swift) |
-| `engine/` | Engine shared by the Apple apps (Rust, UniFFI) |
-| `core/` | Screen capture + WebRTC engine (Rust, `hopp_core`) |
-| `backend/` | API server (Go + Postgres + Redis) |
-| `web-app/` | Web dashboard (React/Vite) |
-| `livekit-local-server/` | Dev LiveKit config |
-| `selfhost/` | Docker Compose self-host stack |
-
-Built on Swift + Rust apps, a Go backend and LiveKit WebRTC.
-
-## 📚 Documentation
-
-- [Official Documentation](https://docs.gethopp.app)
-- [Core process docs](/core/README.md)
-- [Local development guide](https://docs.gethopp.app/quick-start/local-development/prerequisites/)
-
-## 🌐 Community & Support
-
-- Join our [Discord community](https://discord.gg/TKRpS3aMn9)
-- Follow us on [Twitter](https://x.com/gethopp_app)
-
----
-
-⭐ **Star us if you'd like Hopp to keep growing!**
-
-Licensed under [LICENSE.md](https://github.com/gethopp/hopp/blob/main/LICENSE.md).
+[AGPL-3.0](LICENSE.md), like the original.

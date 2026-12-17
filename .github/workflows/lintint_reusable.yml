@@ -8,7 +8,7 @@ jobs:
     # Our own CI server for code from this repository (pushes, and pull
     # requests from its own branches), with caches that carry over between
     # runs. Pull requests from forks run on GitHub's: the repository is
-    # public, and the server's /cache is shared with georizon_next's CI.
+    # public, and the server's /cache is shared with our other repositories.
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'gz-ci' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4

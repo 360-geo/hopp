@@ -1,14 +1,14 @@
 # Hopp self-hosted quickstart
 
-Full guide: [docs.gethopp.app/open-source/self-hosting](https://docs.gethopp.app/open-source/self-hosting/)
+Full guide: [self-hosting.md](../docs/src/content/docs/open-source/self-hosting.md)
 
 ## TL;DR
 
 ```bash
-git clone https://github.com/gethopp/hopp.git
+git clone https://github.com/360-geo/hopp.git
 cd hopp/selfhost
 cp .env.example .env   # edit DOMAIN + secrets
 docker compose up -d
 ```
 
-For the complete quickstart (6 steps), firewall, email, updating, and local development instructions, see the [full documentation](https://docs.gethopp.app/open-source/self-hosting/).
+For the complete quickstart (6 steps), firewall, email, updating, and local development instructions, see the [full documentation](../docs/src/content/docs/open-source/self-hosting.md).

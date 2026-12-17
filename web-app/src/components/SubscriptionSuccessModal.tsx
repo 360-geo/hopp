@@ -82,21 +82,6 @@ export function SubscriptionSuccessModal({ open, onOpenChange }: SubscriptionSuc
             <CheckCircle className="w-4 h-4 text-green-500 mr-2" />
             Priority support
           </div>
-          <div className="flex items-center text-sm text-gray-600">
-            <CheckCircle className="w-4 h-4 text-green-500 mr-2" />
-            <span>
-              Supporting OSS and
-              <a
-                href="https://gethopp.app/about"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="link no-underline"
-              >
-                {" "}
-                our small team
-              </a>
-            </span>
-          </div>
         </div>
       </DialogContent>
     </Dialog>

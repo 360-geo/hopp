@@ -10,7 +10,7 @@ Hopp is the best open-source remote pair programming app. You can use it for sea
 As developers, we lose focus when we pair with our teammates and see everything with even a minor delay. It
 just doesn't feel native.
 
-Our latency, [which is affected by many factors](https://gethopp.app/blog/latency-exploration), should always be kept to a
+Our latency should always be kept to a
 minimum for the best possible pairing experience. We support 4K streaming so it feels like working on your own computer, without
 grain. Unlike traditional tools where you might need to bump your IDE's font size from `14px` to `28px` to be readable,
 Hopp preserves clarity at native sizes.

@@ -38,6 +38,4 @@ the first time it starts.
 
 - iPhone: requests to join our call while the app is in the background
   (they show on the call screen), and distribution beyond TestFlight (a
-  Custom App through Apple Business and Jamf).
-- Mac: rooms and invites, the permissions window, updates (Sparkle) and the
-  release build.
+  Custom App).

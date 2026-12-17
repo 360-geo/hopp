@@ -4,7 +4,7 @@
   "description": "Monorepo package",
   "main": "index.js",
   "private": true,
-  "repository": "git@github.com:gethopp/hopp.git",
+  "repository": "git@github.com:360-geo/hopp.git",
   "author": "Hopp team <info@gethopp.app>",
   "license": "AGPL-3.0-only",
   "scripts": {
