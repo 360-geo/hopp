@@ -481,6 +481,7 @@ func (s *Server) setupRoutes() {
 	protectedAPI.PUT("/room/:id", auth.UpdateRoom)
 	protectedAPI.DELETE("/room/:id", auth.DeleteRoom)
 	protectedAPI.GET("/room/:id", auth.GetRoom)
+	protectedAPI.DELETE("/room/:id/participants/:userId", auth.RemoveFromRoom)
 	protectedAPI.GET("/rooms", auth.GetRooms)
 	protectedAPI.GET("/rooms/presence", auth.GetRoomsPresence)
 	protectedAPI.GET("/calls/presence", auth.GetCallsPresence)

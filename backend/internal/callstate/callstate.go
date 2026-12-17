@@ -3,6 +3,7 @@ package callstate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -25,6 +26,9 @@ const (
 	snapshotTTL       = 30 * time.Second
 	pendingTTL        = 10 * time.Second
 	reconcileInterval = 10 * time.Second
+	// How long LiveKit may still list someone who left: an app that closed
+	// without saying goodbye to LiveKit stays in its room for a while.
+	leaveGrace = 30 * time.Second
 )
 
 // Tracker owns the room-centric presence snapshot in Redis and reconciles it
@@ -36,12 +40,17 @@ type Tracker struct {
 	db         *gorm.DB
 	roomClient *lksdk.RoomServiceClient
 	logger     echo.Logger
+	// When users left their rooms (RemoveUser), so reconciliation doesn't put
+	// them back; guarded by mu.
+	left map[membership]time.Time
 }
+
+type membership struct{ roomName, userID string }
 
 // NewTracker creates a presence tracker backed by the given Redis client.
 // Call EnableReconciliation to wire up LiveKit before starting the loop.
 func NewTracker(r *redis.Client, logger echo.Logger) *Tracker {
-	return &Tracker{redis: r, logger: logger}
+	return &Tracker{redis: r, logger: logger, left: make(map[membership]time.Time)}
 }
 
 // EnableReconciliation wires up the LiveKit room service client and the DB used
@@ -224,6 +233,7 @@ func (t *Tracker) AddCallRoom(ctx context.Context, roomName string, userIDs []st
 	if err != nil {
 		return false, err
 	}
+	t.joined(roomName, userIDs...)
 	merged := mergeUserIDs(snap.Rooms[roomName].UserIDs, userIDs)
 	next := RoomPresence{DisplayName: displayName, UserIDs: merged}
 	if roomPresenceEqual(snap.Rooms[roomName], next) {
@@ -243,6 +253,7 @@ func (t *Tracker) AddUserToRoom(ctx context.Context, roomName, userID, displayNa
 	if err != nil {
 		return false, err
 	}
+	t.joined(roomName, userID)
 	existing, ok := snap.Rooms[roomName]
 	if !ok {
 		existing = RoomPresence{DisplayName: displayName}
@@ -298,6 +309,7 @@ func (t *Tracker) RemoveUser(ctx context.Context, userID string) (string, []stri
 		if !slices.Contains(room.UserIDs, userID) {
 			continue
 		}
+		t.left[membership{roomName, userID}] = time.Now()
 		isNamedRoom := room.DisplayName != ""
 		remaining := slices.DeleteFunc(slices.Clone(room.UserIDs), func(p string) bool {
 			return p == userID
@@ -310,6 +322,52 @@ func (t *Tracker) RemoveUser(ctx context.Context, userID string) (string, []stri
 		return roomName, remaining, isNamedRoom, t.writeSnapshot(ctx, snap)
 	}
 	return "", nil, false, nil
+}
+
+// joined forgets that the users left roomName before. Callers hold mu.
+func (t *Tracker) joined(roomName string, userIDs ...string) {
+	for _, userID := range userIDs {
+		delete(t.left, membership{roomName, userID})
+	}
+}
+
+// withoutLeft drops the members LiveKit still lists though they just left.
+// Callers hold mu.
+func (t *Tracker) withoutLeft(roomName string, members []string) []string {
+	return slices.DeleteFunc(slices.Clone(members), func(userID string) bool {
+		leftAt, ok := t.left[membership{roomName, userID}]
+		return ok && time.Since(leftAt) < leaveGrace
+	})
+}
+
+// RemoveFromLiveKit disconnects all of a user's connections to a room, also
+// ones their app lost track of.
+func (t *Tracker) RemoveFromLiveKit(ctx context.Context, roomName, userID string) error {
+	if t.roomClient == nil {
+		return errors.New("no LiveKit client")
+	}
+	participants, err := t.roomClient.ListParticipants(ctx, &livekit.ListParticipantsRequest{Room: roomName})
+	if err != nil {
+		if isNotFound(err) {
+			return nil
+		}
+		return err
+	}
+	for _, p := range participants.Participants {
+		if id, err := livekitutil.ExtractUserIDFromIdentity(p.Identity); err != nil || id != userID {
+			continue
+		}
+		_, err := t.roomClient.RemoveParticipant(ctx, &livekit.RoomParticipantIdentity{Room: roomName, Identity: p.Identity})
+		if err != nil && !isNotFound(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+func isNotFound(err error) bool {
+	var twErr twirp.Error
+	return errors.As(err, &twErr) && twErr.Code() == twirp.NotFound
 }
 
 // StartReconciliation launches the background loop that reconciles the snapshot
@@ -371,6 +429,19 @@ func (t *Tracker) ReconcileOnce(ctx context.Context) {
 		t.mu.Unlock()
 		t.logger.Warnf("callstate: readSnapshot failed during reconcile: %v", err)
 		return
+	}
+
+	for who, leftAt := range t.left {
+		if time.Since(leftAt) >= leaveGrace {
+			delete(t.left, who)
+		}
+	}
+	for roomName, members := range liveRooms {
+		if members = t.withoutLeft(roomName, members); len(members) > 0 {
+			liveRooms[roomName] = members
+		} else {
+			delete(liveRooms, roomName)
+		}
 	}
 
 	next := Snapshot{Rooms: make(map[string]RoomPresence, len(snap.Rooms))}
@@ -435,7 +506,7 @@ func (t *Tracker) ReconcileOnce(ctx context.Context) {
 func (t *Tracker) listRoomMembers(ctx context.Context, roomName string) ([]string, error) {
 	participants, err := t.roomClient.ListParticipants(ctx, &livekit.ListParticipantsRequest{Room: roomName})
 	if err != nil {
-		if twErr, ok := err.(twirp.Error); ok && twErr.Code() == twirp.NotFound {
+		if isNotFound(err) {
 			return nil, nil
 		}
 		return nil, err

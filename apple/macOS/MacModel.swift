@@ -63,6 +63,8 @@ final class MacModel {
     // The call as hopp_core sees it.
     /// The others in the call, by what hopp_core reports.
     private(set) var others: [CoreParticipant] = []
+    /// Our own connection to the call is bad, so the others' can't be judged.
+    private(set) var connectionBad = false
     private(set) var micMuted = false
     private(set) var cameraOn = false
     private(set) var sharingScreen = false
@@ -112,6 +114,12 @@ final class MacModel {
     private var aloneReminder: Task<Void, Never>?
     /// hopp_core is in a call we asked it to join.
     private var coreInCall = false
+    /// Who we played the sound of joining for, by user id.
+    private var announced: Set<String> = []
+    /// Those of them who are gone now: they left, unless they're back soon.
+    private var departures: [String: Task<Void, Never>] = [:]
+    /// How long a connection that's made again takes at most.
+    private static let reconnectGrace: Duration = .seconds(2)
     private var livekitURLSent: String?
     private var lastCoreSettings: CoreSettings?
     private var lastCoreRestart: Date?
@@ -321,6 +329,16 @@ final class MacModel {
         }
     }
 
+    /// Disconnects someone from the room we're in. They can join it again.
+    func removeFromRoom(_ participant: CoreParticipant) async {
+        guard let engine, let roomID, let userID = participant.userID else { return }
+        do {
+            try await engine.removeFromRoom(roomId: roomID, userId: userID)
+        } catch {
+            notice = "Couldn't remove \(participant.name) from the room: \(error)"
+        }
+    }
+
     // MARK: Calls
 
     /// Whether a call can start: connected, with hopp_core running. Says why not.
@@ -393,6 +411,18 @@ final class MacModel {
     #endif
 
     #if DEBUG
+    /// Snapshots only (HOPP_SNAPSHOTS): a room with the first teammates, one
+    /// of them on a bad connection.
+    func showSampleRoom() {
+        callState = .inRoom(roomId: "sample", roomName: "Watercooler", muted: false)
+        callStartedAt = Date().addingTimeInterval(-600)
+        others = teammates.prefix(2).enumerated().map { index, teammate in
+            CoreParticipant(identity: "room:sample:\(teammate.id):audio", name: teammate.name,
+                            connected: true, muted: index == 0, hasCamera: false, isScreensharing: false,
+                            badConnection: index == 1)
+        }
+    }
+
     /// Snapshots only (HOPP_SNAPSHOTS): a call with the first teammate, who
     /// shares their screen, or with us sharing ours; nil ends it again.
     func showSampleCall(weShare: Bool?) {
@@ -407,7 +437,8 @@ final class MacModel {
         callState = .active(peerId: teammate.id, muted: false)
         callStartedAt = Date().addingTimeInterval(-600)
         others = [CoreParticipant(identity: "room:sample:\(teammate.id):audio", name: teammate.name,
-                                  connected: true, muted: false, hasCamera: false, isScreensharing: !weShare)]
+                                  connected: true, muted: false, hasCamera: false, isScreensharing: !weShare,
+                                  badConnection: false)]
         sharingScreen = weShare
         remoteControlOn = weShare
     }
@@ -642,6 +673,8 @@ final class MacModel {
         case .callMovedElsewhere:
             notice = "Your call continues on your other device."
             Task { await refresh() }
+        case .removedFromCall:
+            break // hopp_core says so, as it's the one in the call
         case .teammatesChanged:
             Task { await refresh() }
         case .missedCallsChanged:
@@ -712,6 +745,10 @@ final class MacModel {
                 core.send(.callEnd)
             }
             others = []
+            connectionBad = false
+            announced = []
+            departures.values.forEach { $0.cancel() }
+            departures = [:]
             micMuted = false
             cameraOn = false
             sharingScreen = false
@@ -853,6 +890,9 @@ final class MacModel {
         switch status {
         case 1:
             coreProblem = "Hopp's call engine stopped. Quit and reopen Hopp."
+        case 4:
+            // It couldn't leave a call, and quit to be out of it.
+            Task { await startCore() }
         default:
             // A crash (101) or a capture that broke (2): start it again, once a minute at most.
             if let last = lastCoreRestart, Date().timeIntervalSince(last) < 60 {
@@ -879,6 +919,8 @@ final class MacModel {
                 coreInCall = false
                 engine?.mediaMovedElsewhere()
             }
+        case .removedFromCall:
+            notice = "You were removed from the call."
         case .roomConnectionFailed(let reason):
             notice = "The call's connection failed: \(reason)"
         case .startScreenShareResult(.failure(let error)):
@@ -919,17 +961,31 @@ final class MacModel {
             }
             cameraOn = local.hasCamera
             sharingScreen = local.isScreensharing
+            connectionBad = local.badConnection
         }
         let now = participants.filter { !$0.isLocal && $0.connected }
-        let before = Set(others.compactMap(\.userID))
-        let after = Set(now.compactMap(\.userID))
-        if !after.subtracting(before).isEmpty {
-            sounds.play(.callAccepted)
-        } else if !before.subtracting(after).isEmpty {
-            sounds.play(.participantLeft)
-        }
+        announce(Set(now.compactMap(\.userID)))
         others = now
         watchAlone()
+    }
+
+    /// Plays who joined and left. A connection that's made again, theirs or
+    /// ours, takes people out of the call and puts them back: no sound.
+    private func announce(_ present: Set<String>) {
+        for id in present { departures.removeValue(forKey: id)?.cancel() }
+        if !present.isSubset(of: announced) {
+            sounds.play(.callAccepted)
+            announced.formUnion(present)
+        }
+        for id in announced.subtracting(present) where departures[id] == nil {
+            departures[id] = Task { [weak self] in
+                try? await Task.sleep(for: Self.reconnectGrace)
+                guard !Task.isCancelled, let self else { return }
+                departures[id] = nil
+                announced.remove(id)
+                sounds.play(.participantLeft)
+            }
+        }
     }
 
     private func linkReceived(_ link: String, from sender: String) {

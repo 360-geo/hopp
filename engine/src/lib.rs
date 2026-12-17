@@ -73,8 +73,7 @@ pub enum ConnectionState {
 pub enum CallState {
     Idle,
     /// We're calling a teammate. `ringing` once the server confirmed it
-    /// passed the call on, so their apps ring (servers before `call_ringing`
-    /// never confirm).
+    /// passed the call on, so their apps ring.
     Outgoing {
         teammate_id: String,
         ringing: bool,
@@ -182,6 +181,9 @@ pub enum EngineEvent {
     CallEnded,
     /// The call went on on another of our devices, which took it over.
     CallMovedElsewhere,
+    /// A teammate removed us from the call; `CallEnded` came before it. Not
+    /// with external media: the app joined the call, so it hears of it first.
+    RemovedFromCall,
     /// Someone came online or went into or out of a call: fetch teammates again.
     TeammatesChanged,
     /// A call was missed, or missed calls were cleared on another device:
@@ -484,18 +486,6 @@ impl HoppEngine {
                         id: room.id,
                         name: room.name,
                     },
-                    // Servers before the take-over name us as the other side.
-                    None if tokens.participant == me => {
-                        let presence = api.calls_presence().await?;
-                        Target::Peer(
-                            presence
-                                .get(&me)
-                                .and_then(|call| {
-                                    call.peer_ids.iter().find(|id| **id != me).cloned()
-                                })
-                                .unwrap_or(tokens.participant),
-                        )
-                    }
                     None => Target::Peer(tokens.participant),
                 };
                 Ok((
@@ -682,6 +672,20 @@ impl HoppEngine {
         let result = self
             .inner
             .run(async move { api.delete_room(&room_id).await })
+            .await;
+        self.inner.check_session(result)
+    }
+
+    /// Disconnects a teammate from a room. They can join it again.
+    pub async fn remove_from_room(
+        &self,
+        room_id: String,
+        user_id: String,
+    ) -> Result<(), EngineError> {
+        let api = self.inner.api.clone();
+        let result = self
+            .inner
+            .run(async move { api.remove_from_room(&room_id, &user_id).await })
             .await;
         self.inner.check_session(result)
     }
@@ -976,6 +980,14 @@ impl State {
             CallState::Incoming { caller_id } => Some(caller_id),
             CallState::Connecting { peer_id } | CallState::Active { peer_id, .. } => Some(peer_id),
         }
+    }
+
+    /// Tells the server we hung up, or left the room (which has no other side
+    /// to name), so it doesn't count us in the call any longer.
+    fn send_call_end(&self) {
+        self.send(ClientMessage::CallEnd {
+            participant_id: self.peer().unwrap_or_default().to_owned(),
+        });
     }
 }
 
@@ -1457,11 +1469,8 @@ impl Inner {
             if state.call == CallState::Idle {
                 return;
             }
-            // A room has no other side to tell: leaving it is enough.
-            if let (true, Some(peer)) = (notify, state.peer().map(str::to_owned)) {
-                state.send(ClientMessage::CallEnd {
-                    participant_id: peer,
-                });
+            if notify {
+                state.send_call_end();
             }
             let active = state.active.take();
             (
@@ -1891,11 +1900,7 @@ impl Inner {
                     if state.generation != generation {
                         return;
                     }
-                    if let Target::Peer(peer_id) = target {
-                        state.send(ClientMessage::CallEnd {
-                            participant_id: peer_id,
-                        });
-                    }
+                    state.send_call_end();
                     vec![
                         state.transition(CallState::Idle),
                         EngineEvent::CallFailed {
@@ -1919,6 +1924,10 @@ impl Inner {
             CallEvent::Videos(videos) => self.emit([EngineEvent::VideosChanged { videos }]),
             CallEvent::Disconnected => self.end_call_locally(true),
             CallEvent::MovedElsewhere => self.on_moved_elsewhere(),
+            CallEvent::Removed => {
+                self.end_call_locally(true);
+                self.emit([EngineEvent::RemovedFromCall]);
+            }
         }
     }
 
@@ -1983,11 +1992,7 @@ impl Inner {
             if state.call == CallState::Idle {
                 return;
             }
-            if let Some(peer) = state.peer().map(str::to_owned) {
-                state.send(ClientMessage::CallEnd {
-                    participant_id: peer,
-                });
-            }
+            state.send_call_end();
             vec![
                 state.transition(CallState::Idle),
                 EngineEvent::CallFailed {
@@ -2285,15 +2290,13 @@ impl Inner {
             if state.generation != generation || !state.awaiting_tokens {
                 return;
             }
-            match state.call.clone() {
-                CallState::Connecting { peer_id } => {
-                    state.send(ClientMessage::CallEnd {
-                        participant_id: peer_id,
-                    });
-                }
-                CallState::JoiningRoom { .. } => {}
-                _ => return,
+            if !matches!(
+                state.call,
+                CallState::Connecting { .. } | CallState::JoiningRoom { .. }
+            ) {
+                return;
             }
+            state.send_call_end();
             vec![
                 state.transition(CallState::Idle),
                 EngineEvent::CallFailed {
@@ -3065,6 +3068,11 @@ mod tests {
             )
         });
         assert_eq!(engine.call_state(), CallState::Idle);
+
+        // Leaving a room is told to the server, with no one to hang up on.
+        in_room(&engine);
+        engine.hang_up();
+        assert_eq!(next_sent(&received, "call_end")["participant_id"], "");
     }
 
     #[test]

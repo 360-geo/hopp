@@ -1223,6 +1223,48 @@ func (h *AuthHandler) DeleteRoom(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
+// RemoveFromRoom disconnects a teammate from a room. They can join again.
+func (h *AuthHandler) RemoveFromRoom(c echo.Context) error {
+	user, isAuthenticated := h.getAuthenticatedUserFromJWT(c)
+	if !isAuthenticated {
+		return c.String(http.StatusUnauthorized, "Unauthorized request")
+	}
+
+	var room models.Room
+	result := h.DB.Where("id = ?", c.Param("id")).First(&room)
+	if errors.Is(result.Error, gorm.ErrRecordNotFound) {
+		return c.String(http.StatusNotFound, "Room not found")
+	}
+	if result.Error != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to load room")
+	}
+	if !sameTeam(user.TeamID, room.TeamID) {
+		return echo.NewHTTPError(http.StatusForbidden, "You don't have access to this room")
+	}
+	if h.CallState == nil {
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "Calls are not available")
+	}
+
+	userID := c.Param("userId")
+	ctx := c.Request().Context()
+	if err := h.CallState.RemoveFromLiveKit(ctx, room.ID, userID); err != nil {
+		c.Logger().Error("Failed to remove user from room: ", err)
+		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to remove the user from the room")
+	}
+	if roomName, inRoom, err := h.CallState.GetUserRoom(ctx, userID); err != nil {
+		c.Logger().Warnf("callstate.GetUserRoom error: %v", err)
+	} else if inRoom && roomName == room.ID {
+		if _, _, _, err := h.CallState.RemoveUser(ctx, userID); err != nil {
+			c.Logger().Warnf("callstate.RemoveUser error: %v", err)
+		}
+	}
+	c.Logger().Infof("User %s removed %s from room %s", user.ID, userID, room.ID)
+
+	broadcastPresenceChanged(c, &h.ServerState, user.ID)
+
+	return c.NoContent(http.StatusNoContent)
+}
+
 func (h *AuthHandler) GetRoom(c echo.Context) error {
 	user, isAuthenticated := h.getAuthenticatedUserFromJWT(c)
 	if !isAuthenticated {

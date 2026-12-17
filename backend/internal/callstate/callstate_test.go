@@ -3,11 +3,15 @@ package callstate
 import (
 	"context"
 	"encoding/json"
+	"net/http/httptest"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/labstack/echo/v4"
+	"github.com/livekit/protocol/livekit"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -592,4 +596,88 @@ func TestRoomPresenceEqual(t *testing.T) {
 		b := RoomPresence{UserIDs: []string{"a", "b"}}
 		assert.False(t, roomPresenceEqual(a, b))
 	})
+}
+
+// fakeLiveKit answers the room service with the identities per room.
+type fakeLiveKit struct {
+	livekit.RoomService
+	rooms map[string][]string
+}
+
+func (f *fakeLiveKit) ListRooms(context.Context, *livekit.ListRoomsRequest) (*livekit.ListRoomsResponse, error) {
+	resp := &livekit.ListRoomsResponse{}
+	for name := range f.rooms {
+		resp.Rooms = append(resp.Rooms, &livekit.Room{Name: name})
+	}
+	return resp, nil
+}
+
+func (f *fakeLiveKit) ListParticipants(_ context.Context, req *livekit.ListParticipantsRequest) (*livekit.ListParticipantsResponse, error) {
+	resp := &livekit.ListParticipantsResponse{}
+	for _, identity := range f.rooms[req.Room] {
+		resp.Participants = append(resp.Participants, &livekit.ParticipantInfo{Identity: identity})
+	}
+	return resp, nil
+}
+
+func (f *fakeLiveKit) RemoveParticipant(_ context.Context, req *livekit.RoomParticipantIdentity) (*livekit.RemoveParticipantResponse, error) {
+	f.rooms[req.Room] = slices.DeleteFunc(f.rooms[req.Room], func(identity string) bool { return identity == req.Identity })
+	return &livekit.RemoveParticipantResponse{}, nil
+}
+
+// setupLiveKit gives tr a LiveKit with a and b in room1, on a Mac each.
+func setupLiveKit(t *testing.T, tr *Tracker) *fakeLiveKit {
+	t.Helper()
+	fake := &fakeLiveKit{rooms: map[string][]string{
+		"room1": {"room:room1:a:audio", "room:room1:a:video", "room:room1:b:audio", "room:room1:b:video"},
+	}}
+	server := httptest.NewServer(livekit.NewRoomServiceServer(fake))
+	t.Cleanup(server.Close)
+	url := strings.Replace(server.URL, "http://", "ws://", 1)
+	require.NoError(t, tr.EnableReconciliation(nil, url, "key", "secret"))
+	return fake
+}
+
+func TestReconcileAfterLeaving(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("someone who left stays out while LiveKit still lists them", func(t *testing.T) {
+		tr, mr := setupTracker(t)
+		setupLiveKit(t, tr)
+		_, err := tr.AddCallRoom(ctx, "room1", []string{"a", "b"}, "Team")
+		require.NoError(t, err)
+
+		_, _, _, err = tr.RemoveUser(ctx, "a")
+		require.NoError(t, err)
+		tr.ReconcileOnce(ctx)
+		assert.Equal(t, []string{"b"}, readSnapshotRooms(t, mr)["room1"].UserIDs)
+
+		_, err = tr.AddUserToRoom(ctx, "room1", "a", "Team")
+		require.NoError(t, err)
+		tr.ReconcileOnce(ctx)
+		assert.ElementsMatch(t, []string{"a", "b"}, readSnapshotRooms(t, mr)["room1"].UserIDs)
+	})
+
+	t.Run("a call that ended isn't asked about again", func(t *testing.T) {
+		tr, mr := setupTracker(t)
+		setupLiveKit(t, tr)
+		_, err := tr.AddCallRoom(ctx, "room1", []string{"a", "b"}, "")
+		require.NoError(t, err)
+		for _, userID := range []string{"a", "b"} {
+			_, _, _, err = tr.RemoveUser(ctx, userID)
+			require.NoError(t, err)
+		}
+
+		tr.ReconcileOnce(ctx)
+		assert.Empty(t, readSnapshotRooms(t, mr))
+		assert.False(t, mr.Exists(pendingKey("room1")))
+	})
+}
+
+func TestRemoveFromLiveKit(t *testing.T) {
+	tr, _ := setupTracker(t)
+	fake := setupLiveKit(t, tr)
+
+	require.NoError(t, tr.RemoveFromLiveKit(context.Background(), "room1", "a"))
+	assert.Equal(t, []string{"room:room1:b:audio", "room:room1:b:video"}, fake.rooms["room1"])
 }

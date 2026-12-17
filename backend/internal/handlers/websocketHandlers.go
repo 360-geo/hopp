@@ -681,11 +681,15 @@ func sendCommonErrorMessage(s *common.ServerState, err string, userIDs ...string
 	}
 }
 
+// endCall takes the user out of their call, or out of the room they're in
+// (which has no participant_id: there's no one to hang up on).
 func endCall(ctx echo.Context, s *common.ServerState, userID string, message messages.CallEndMessage) {
-	// Release the dedupe lock so either party can call again immediately.
-	s.Redis.Del(context.Background(), dedupeCallKey(userID, message.Payload.ParticipantID))
-	// The caller gave up while it rang: the callee missed it.
-	settleRingingCall(ctx.Logger(), s, userID, message.Payload.ParticipantID, models.CallMissed, "")
+	if message.Payload.ParticipantID != "" {
+		// Release the dedupe lock so either party can call again immediately.
+		s.Redis.Del(context.Background(), dedupeCallKey(userID, message.Payload.ParticipantID))
+		// The caller gave up while it rang: the callee missed it.
+		settleRingingCall(ctx.Logger(), s, userID, message.Payload.ParticipantID, models.CallMissed, "")
+	}
 
 	// The peer to notify that the call ended. During ringing this is the only
 	// signal the callee gets; for active calls it's recomputed below.

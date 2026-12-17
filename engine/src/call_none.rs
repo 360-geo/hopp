@@ -11,6 +11,7 @@ pub(crate) enum CallEvent {
     Videos(Vec<crate::RemoteVideo>),
     Disconnected,
     MovedElsewhere,
+    Removed,
 }
 
 pub(crate) type FrameSink = Arc<dyn Fn(&str, *mut c_void) + Send + Sync>;

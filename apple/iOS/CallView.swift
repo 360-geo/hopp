@@ -41,10 +41,23 @@ struct CallView: View {
         }
         .overlay(alignment: .topTrailing) {
             if inCall {
-                Button {
-                    inviting = true
-                } label: {
-                    Label("Invite", systemImage: "person.badge.plus")
+                HStack {
+                    if !model.roommates.isEmpty {
+                        Menu {
+                            ForEach(model.roommates, id: \.id) { teammate in
+                                Button("Remove \(teammate.name)", systemImage: "person.fill.xmark", role: .destructive) {
+                                    Task { await model.removeFromRoom(teammate) }
+                                }
+                            }
+                        } label: {
+                            Label("People in this room", systemImage: "person.2.fill").labelStyle(.iconOnly)
+                        }
+                    }
+                    Button {
+                        inviting = true
+                    } label: {
+                        Label("Invite", systemImage: "person.badge.plus")
+                    }
                 }
                 .buttonStyle(.bordered)
                 .padding()

@@ -327,6 +327,22 @@ final class AppModel {
         }
     }
 
+    /// The teammates in the room we're in.
+    var roommates: [Teammate] {
+        guard case .inRoom(let id, _, _) = callState, let room = rooms.first(where: { $0.id == id }) else { return [] }
+        return room.participantIds.compactMap(teammate)
+    }
+
+    /// Disconnects someone from the room we're in. They can join it again.
+    func removeFromRoom(_ teammate: Teammate) async {
+        guard let engine, case .inRoom(let id, _, _) = callState else { return }
+        do {
+            try await engine.removeFromRoom(roomId: id, userId: teammate.id)
+        } catch {
+            notice = "Couldn't remove \(teammate.firstName) from the room: \(error)"
+        }
+    }
+
     func deleteRoom(_ room: Room) async {
         guard let engine else { return }
         do {
@@ -778,6 +794,8 @@ final class AppModel {
         case .callMovedElsewhere:
             notice = "The call continues on your other device."
             Task { await refresh() }
+        case .removedFromCall:
+            notice = "You were removed from the call."
         case .teammatesChanged:
             Task { await refresh() }
         case .missedCallsChanged:

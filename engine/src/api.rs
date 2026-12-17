@@ -81,13 +81,9 @@ struct TeammateWire {
     avatar_url: Option<String>,
     #[serde(default)]
     is_active: bool,
+    /// "active", "away" or "offline".
     #[serde(default)]
-    is_idle: bool,
-    #[serde(default)]
-    on_phone: bool,
-    /// "active", "away" or "offline"; absent from servers before 1.4.0-beta.6.
-    #[serde(default)]
-    desktop: Option<String>,
+    desktop: String,
     #[serde(default)]
     away_since: Option<i64>,
     #[serde(default)]
@@ -96,16 +92,11 @@ struct TeammateWire {
 
 impl From<TeammateWire> for Teammate {
     fn from(wire: TeammateWire) -> Self {
-        let presence = match wire.desktop.as_deref() {
-            Some("active") => Presence::Online,
-            Some("away") => Presence::Away,
-            Some(_) if wire.phone => Presence::Mobile,
-            Some(_) => Presence::Offline,
-            // An older server: any connection counted as being online.
-            None if wire.is_active && wire.is_idle => Presence::Away,
-            None if wire.is_active => Presence::Online,
-            None if wire.on_phone => Presence::Mobile,
-            None => Presence::Offline,
+        let presence = match wire.desktop.as_str() {
+            "active" => Presence::Online,
+            "away" => Presence::Away,
+            _ if wire.phone => Presence::Mobile,
+            _ => Presence::Offline,
         };
         Self {
             id: wire.id,
@@ -330,6 +321,29 @@ impl Api {
             .map(drop)
     }
 
+    /// Disconnects `user_id` from a room.
+    pub(crate) async fn remove_from_room(
+        &self,
+        room_id: &str,
+        user_id: &str,
+    ) -> Result<(), EngineError> {
+        self.request(
+            Method::DELETE,
+            self.room_participant_url(room_id, user_id),
+            None,
+        )
+        .await
+        .map(drop)
+    }
+
+    fn room_participant_url(&self, room_id: &str, user_id: &str) -> Url {
+        let mut url = self.room_url(room_id);
+        url.path_segments_mut()
+            .expect("an http url")
+            .extend(["participants", user_id]);
+        url
+    }
+
     pub(crate) async fn missed_calls(&self) -> Result<Vec<crate::MissedCall>, EngineError> {
         self.get("api/auth/missed-calls").await
     }
@@ -377,11 +391,8 @@ impl Api {
         struct Answer {
             enabled: bool,
         }
-        // Servers before 1.4.0-beta.6 answer with nothing, and push.
-        Ok(response
-            .json::<Answer>()
-            .await
-            .map_or(true, |answer| answer.enabled))
+        let Answer { enabled } = response.json().await.map_err(network)?;
+        Ok(enabled)
     }
 
     /// Takes the phone's push token back from the server, as `session`: on
@@ -556,7 +567,6 @@ mod tests {
             teammate
         };
 
-        // A server that tells the desk from the phone.
         let joost = parse(base(serde_json::json!({
             "is_active": true, "desktop": "offline", "phone": true,
         })));
@@ -577,18 +587,6 @@ mod tests {
         })));
         assert_eq!(joost.presence, Presence::Online);
         assert_eq!(joost.away_since, None);
-
-        // An older one.
-        let joost = parse(base(
-            serde_json::json!({ "is_active": true, "is_idle": true }),
-        ));
-        assert_eq!(joost.presence, Presence::Away);
-        let joost = parse(base(serde_json::json!({ "on_phone": true })));
-        assert_eq!(joost.presence, Presence::Mobile);
-        assert_eq!(
-            parse(base(serde_json::json!({}))).presence,
-            Presence::Offline
-        );
     }
 
     #[test]
@@ -618,6 +616,15 @@ mod tests {
         assert_eq!(
             api.join_call_url("usr_1").as_str(),
             "https://hopp.example.com/api/auth/call/join/usr_1"
+        );
+    }
+
+    #[test]
+    fn removes_someone_from_a_room_by_its_url() {
+        let api = Api::new("hopp.example.com").unwrap();
+        assert_eq!(
+            api.room_participant_url("room_1", "usr_1").as_str(),
+            "https://hopp.example.com/api/auth/room/room_1/participants/usr_1"
         );
     }
 

@@ -1961,6 +1961,55 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /api/auth/room/{id}/participants/{userId}:
+    delete:
+      summary: Remove someone from a room
+      description: |
+        Disconnects a teammate from a room of the user's team. They can join
+        again.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The room ID
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The user to remove from the room
+      responses:
+        "204":
+          description: The user is out of the room
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: The room belongs to another team
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Room not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /api/auth/room/{id}/leave:
     post:
       summary: Leave a room

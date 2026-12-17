@@ -69,6 +69,8 @@ enum CoreMessage {
     case callEnded
     /// Our other device joined the call and took it over. `callEnded` follows.
     case callMovedElsewhere
+    /// A teammate removed us from the call. `callEnded` follows.
+    case removedFromCall
     case roomConnectionFailed(String)
     case startScreenShareResult(Result<Void, CoreError>)
     case appVeilFailed(String)
@@ -176,6 +178,8 @@ struct CoreParticipant: Equatable {
     var muted: Bool
     var hasCamera: Bool
     var isScreensharing: Bool
+    /// Little or nothing comes through, from them or (our own) from us.
+    var badConnection: Bool
 
     var isLocal: Bool { identity.contains("local") }
     /// The user id in a LiveKit identity (`room:<room>:<user>:<kind>`).
@@ -271,6 +275,7 @@ extension CoreMessage {
         case "QueryPreferredCamera": .queryPreferredCamera
         case "CallEnded": .callEnded
         case "CallMovedElsewhere": .callMovedElsewhere
+        case "RemovedFromCall": .removedFromCall
         case "DrawingDisabled": .drawingDisabled
         case "DrawingToggleRequested": .drawingToggleRequested
         case "ExitRequested": .exitRequested
@@ -304,7 +309,8 @@ extension CoreMessage {
                     connected: $0["connected"] as? Bool ?? false,
                     muted: $0["muted"] as? Bool ?? false,
                     hasCamera: $0["has_camera"] as? Bool ?? false,
-                    isScreensharing: $0["is_screensharing"] as? Bool ?? false
+                    isScreensharing: $0["is_screensharing"] as? Bool ?? false,
+                    badConnection: $0["bad_connection"] as? Bool ?? false
                 )
             }
             return .participantsSnapshot(participants)

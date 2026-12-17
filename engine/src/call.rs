@@ -26,7 +26,7 @@ use livekit::webrtc::video_frame::native::NativeBuffer;
 use livekit::webrtc::video_frame::{VideoFrame, VideoRotation};
 use livekit::webrtc::video_source::native::NativeVideoSource;
 use livekit::webrtc::video_stream::native::NativeVideoStream;
-use livekit::PlatformAudio;
+use livekit::{DisconnectReason, PlatformAudio};
 use parking_lot::Mutex;
 use tokio::task::JoinHandle;
 
@@ -42,6 +42,8 @@ pub(crate) enum CallEvent {
     Disconnected,
     /// We joined from another device (the same identity): the call goes on there.
     MovedElsewhere,
+    /// A teammate removed us.
+    Removed,
 }
 
 /// Hands a remote track's frame to the app: the track's id and a
@@ -156,10 +158,10 @@ impl ActiveCall {
                     }
                     RoomEvent::Disconnected { reason } => {
                         log::info!("call: room disconnected: {reason:?}");
-                        on_event(if reason == livekit::DisconnectReason::DuplicateIdentity {
-                            CallEvent::MovedElsewhere
-                        } else {
-                            CallEvent::Disconnected
+                        on_event(match reason {
+                            DisconnectReason::DuplicateIdentity => CallEvent::MovedElsewhere,
+                            DisconnectReason::ParticipantRemoved => CallEvent::Removed,
+                            _ => CallEvent::Disconnected,
                         });
                         break;
                     }

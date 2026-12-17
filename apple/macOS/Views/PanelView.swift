@@ -256,6 +256,16 @@ private struct CallCard: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if model.connectionBad {
+                BadConnectionLabel(text: "Your connection is bad")
+            }
+            if listsPeople {
+                VStack(spacing: 2) {
+                    ForEach(model.others, id: \.identity) { participant in
+                        ParticipantRow(participant: participant)
+                    }
+                }
+            }
             HStack(spacing: 8) {
                 ControlTile(title: model.micMuted ? "Unmute" : "Mute",
                             image: model.micMuted ? "mic.slash.fill" : "mic.fill",
@@ -362,9 +372,19 @@ private struct CallCard: View {
         return participant.name.split(separator: " ").first.map(String.init) ?? participant.name
     }
 
+    /// A row per person: in a room, with several, or when there's something
+    /// to say about one. Otherwise the card's title is the one other.
+    private var listsPeople: Bool {
+        !model.others.isEmpty
+            && (inRoom || model.others.count > 1 || model.others.contains(where: \.badConnection))
+    }
+
     private func activeStatus(nobody: String) -> String {
         let names = model.others.map(\.name).filter { !$0.isEmpty }
         if names.isEmpty { return nobody }
+        if listsPeople, let started = model.callStartedAt {
+            return "Since \(started.formatted(date: .omitted, time: .shortened))"
+        }
         if let started = model.callStartedAt {
             return "With \(names.formatted(.list(type: .and))) · since \(started.formatted(date: .omitted, time: .shortened))"
         }
@@ -444,6 +464,67 @@ private struct CallCard: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+/// Someone in the call with us: how they're connected and, in a room, a
+/// button to remove them.
+private struct ParticipantRow: View {
+    @Environment(MacModel.self) private var model
+    let participant: CoreParticipant
+    @State private var hovering = false
+    @State private var confirmingRemove = false
+
+    var body: some View {
+        let teammate = participant.userID.flatMap(model.teammate)
+        let name = teammate?.name ?? participant.name
+        HStack(spacing: 8) {
+            Avatar(name: name, url: teammate?.avatarUrl, size: 22)
+            if confirmingRemove {
+                Text("Remove \(name)?").font(.system(size: 13)).lineLimit(1)
+                Spacer(minLength: 8)
+                RowButton(systemImage: "xmark", tint: .secondary, help: "Keep them here") { confirmingRemove = false }
+                RowButton(systemImage: "person.fill.xmark", tint: .red, prominent: true,
+                          help: "Remove \(name) from the room") {
+                    confirmingRemove = false
+                    Task { await model.removeFromRoom(participant) }
+                }
+            } else {
+                Text(name).font(.system(size: 13)).lineLimit(1)
+                if participant.muted {
+                    Image(systemName: "mic.slash.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .help("Muted")
+                }
+                Spacer(minLength: 8)
+                // On a bad connection of our own, everyone's looks bad.
+                if participant.badConnection, !model.connectionBad {
+                    BadConnectionLabel(text: "Bad connection")
+                }
+                if model.roomID != nil {
+                    RowButton(systemImage: "person.fill.xmark", tint: .secondary, help: "Remove from the room") {
+                        confirmingRemove = true
+                    }
+                    .opacity(hovering ? 1 : 0.6)
+                }
+            }
+        }
+        .frame(height: 32)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+    }
+}
+
+private struct BadConnectionLabel: View {
+    let text: String
+
+    var body: some View {
+        Label(text, systemImage: "wifi.exclamationmark")
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.orange)
+            .lineLimit(1)
+            .fixedSize()
     }
 }
 

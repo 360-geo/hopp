@@ -268,9 +268,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try? image.representation(using: .png, properties: [:])?.write(to: file)
             }
             model.showSampleMissedCalls(false)
-            // In a call: a teammate shares, then we do.
-            for (weShare, name) in [(false, "panel-viewing"), (true, "panel-sharing")] {
-                model.showSampleCall(weShare: weShare)
+            // In a room, then in a call: a teammate shares, then we do.
+            for (weShare, name) in [(nil, "panel-room"), (false, "panel-viewing"), (true, "panel-sharing")] {
+                if let weShare { model.showSampleCall(weShare: weShare) } else { model.showSampleRoom() }
                 try? await Task.sleep(for: .seconds(1))
                 if let view = panel?.contentView, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                     view.cacheDisplay(in: view.bounds, to: image)

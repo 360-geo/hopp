@@ -113,7 +113,8 @@ type CallRequestMessage struct {
 
 // CallEndPayload represents the payload for call end messages
 type CallEndPayload struct {
-	ParticipantID string `json:"participant_id" validate:"required"`
+	// Whom the call was with; empty when leaving a room.
+	ParticipantID string `json:"participant_id"`
 }
 
 // CallEndMessage is a complete call end message
