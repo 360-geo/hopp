@@ -259,13 +259,20 @@ func (s *Server) runMigrations() {
 		&models.ResetToken{},
 		&models.TeamInvitation{},
 		&models.EmailInvitation{},
-		&models.Subscription{},
 		&models.SlackInstallation{},
 		&models.PushToken{},
 		&models.Call{},
 	)
 	if err != nil {
 		s.Echo.Logger.Fatal(err)
+	}
+
+	// Databases from before billing and marketing emails went still have their
+	// columns. This one takes no nulls, so new users get a value from here.
+	if s.DB.Name() == "postgres" && s.DB.Migrator().HasColumn("users", "unsubscribe_id") {
+		if err := s.DB.Exec("ALTER TABLE users ALTER COLUMN unsubscribe_id SET DEFAULT gen_random_uuid()").Error; err != nil {
+			s.Echo.Logger.Fatal(err)
+		}
 	}
 }
 
@@ -386,7 +393,6 @@ func (s *Server) setupRoutes() {
 
 	// Initialize handlers
 	auth := handlers.NewAuthHandler(s.DB, s.Config, s.JwtIssuer, s.Redis, &handlers.RealGothicProvider{})
-	billing := handlers.NewBillingHandler(s.DB, s.Config, s.JwtIssuer, s.EmailClient)
 	slackHndlr := handlers.NewSlackHandler(s.DB, s.Config, s.JwtIssuer, s.Redis, s.Echo.Logger)
 
 	// Set the EmailClient field directly
@@ -412,13 +418,6 @@ func (s *Server) setupRoutes() {
 	api.GET("/config", auth.GetInstanceConfig)
 	// Add invitation details endpoint
 	api.GET("/invitation-details/:uuid", auth.GetInvitationDetails)
-
-	// Unsubscribe endpoints
-	api.GET("/unsubscribe/:token", auth.UnsubscribeUser)
-	api.POST("/unsubscribe/:token", auth.UnsubscribeUser)
-
-	// Billing webhook endpoint (public)
-	api.POST("/billing/webhook", billing.HandleWebhook)
 
 	// Slack app endpoints (public - verified via Slack signature)
 	api.GET("/slack/oauth/callback", slackHndlr.SlackOAuthCallback)
@@ -454,7 +453,6 @@ func (s *Server) setupRoutes() {
 	protectedAPI.GET("/get-invite-uuid", auth.GetInviteUUID)
 	protectedAPI.POST("/change-team/:uuid", auth.ChangeTeam)
 	protectedAPI.POST("/send-team-invites", auth.SendTeamInvites)
-	protectedAPI.POST("/metadata/onboarding-form", auth.UpdateOnboardingFormStatus)
 
 	protectedAPI.POST("/room", auth.CreateRoom)
 	protectedAPI.PUT("/room/:id", auth.UpdateRoom)
@@ -473,13 +471,6 @@ func (s *Server) setupRoutes() {
 	protectedAPI.GET("/slack/install", slackHndlr.SlackInstall)
 	protectedAPI.GET("/slack/installation", slackHndlr.GetSlackInstallation)
 	protectedAPI.DELETE("/slack/installation", slackHndlr.DeleteSlackInstallation)
-
-	// Protected billing endpoints
-	protectedAPI.GET("/billing/subscription", billing.GetSubscriptionStatus)
-	protectedAPI.POST("/billing/create-checkout-session", billing.CreateCheckoutSession)
-	protectedAPI.POST("/billing/create-portal-session", billing.CreatePortalSession)
-	protectedAPI.GET("/billing/settings", billing.GetBillingSettings)
-	protectedAPI.PUT("/billing/settings", billing.UpdateBillingSettings)
 
 	// Debug endpoints - only enabled when ENABLE_DEBUG_ENDPOINTS=true
 	if s.Config.Server.Debug {

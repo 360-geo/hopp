@@ -8,13 +8,12 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
-import { HiHome, HiCog6Tooth, HiUserGroup, HiArrowRightStartOnRectangle, HiCreditCard } from "react-icons/hi2";
+import { HiHome, HiCog6Tooth, HiUserGroup, HiArrowRightStartOnRectangle } from "react-icons/hi2";
 import { PiPlugsFill } from "react-icons/pi";
 import Logo from "@/assets/Hopp.png";
 import DoorImage from "@/assets/door.png";
 import { Button } from "./ui/button";
 import { resetAllStores, useHoppStore } from "@/store/store";
-import { useAPI } from "@/hooks/useQueryClients";
 import { useLocation } from "react-router-dom";
 import { Badge } from "./ui/badge";
 
@@ -66,33 +65,8 @@ export function HoppSidebar() {
   const setAuthToken = useHoppStore((state) => state.setAuthToken);
   const location = useLocation();
 
-  const { useQuery } = useAPI();
-  const authToken = useHoppStore((store) => store.authToken);
-
   // Check if user is in a room based on the URL path
   const isInRoom = location.pathname.startsWith("/room/");
-
-  // TODO: add user object in store
-  const { data: user } = useQuery("get", "/api/auth/user", undefined, {
-    queryHash: `user-${authToken}`,
-    select: (data) => data,
-    enabled: !!authToken,
-    refetchInterval: 10_000,
-  });
-
-  // Add subscription item for admin users
-  const navigationItems = [
-    ...items,
-    ...(user?.is_admin ?
-      [
-        {
-          title: "Subscription",
-          url: "/subscription",
-          icon: HiCreditCard,
-        },
-      ]
-    : []),
-  ];
 
   return (
     <Sidebar className="px-1 py-3 bg-sidebar">
@@ -102,7 +76,7 @@ export function HoppSidebar() {
       <SidebarContent>
         <SidebarGroup>
           <SidebarMenu>
-            {navigationItems.map((item) => (
+            {items.map((item) => (
               <SidebarMenuItem key={item.title}>
                 <SidebarMenuButton asChild>
                   <a href={item.url}>

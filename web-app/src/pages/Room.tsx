@@ -110,18 +110,6 @@ function RoomJoinError({ error, onGoToDashboard }: { error: unknown; onGoToDashb
         </div>
       );
     }
-
-    if (status === 402) {
-      return (
-        <div className="flex items-center justify-center h-full">
-          <div className="text-center max-w-md">
-            <h1 className="text-2xl font-semibold mb-2">Trial Expired</h1>
-            <p className="text-gray-600 mb-4">Your team's trial has ended. Contact us if you want to extend it.</p>
-            <Button onClick={onGoToDashboard}>Go to Dashboard</Button>
-          </div>
-        </div>
-      );
-    }
   }
 
   return (

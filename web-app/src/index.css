@@ -223,53 +223,6 @@
   border-radius: var(--radius-md) !important;
 }
 
-/* Onboarding featured animation */
-.onboarding-featured-animated {
-  animation: cursorMove 10s ease-in-out infinite;
-  transform-origin: center;
-}
-
-@keyframes cursorMove {
-  0% {
-    transform: translate(0, 0);
-  }
-  10% {
-    transform: translate(-220px, -50px);
-  }
-  20% {
-    transform: translate(-250px, -50px);
-  }
-  30% {
-    transform: translate(-200px, -50px);
-  }
-  45% {
-    transform: translate(0, 0);
-  }
-  100% {
-    transform: translate(0, 0);
-  }
-}
-
-.onboarding-featured-secondary-animated {
-  animation: cursorMoveSecondary 10s ease-in-out infinite;
-  transform-origin: center;
-}
-
-@keyframes cursorMoveSecondary {
-  0% {
-    transform: translate(0, 0);
-  }
-  50% {
-    transform: translate(0, 0);
-  }
-  60% {
-    transform: translate(-140px, -88px);
-  }
-  70% {
-    transform: translate(85px, -88px);
-  }
-}
-
 code {
   @apply relative rounded-sm bg-gray-200 outline-1 outline-gray-300 text-slate-700 px-1 py-px font-mono;
 }

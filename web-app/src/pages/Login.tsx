@@ -175,7 +175,7 @@ export function LoginForm({ className, isInvitation = false, ...props }: LoginFo
             first_name: formData.firstName,
             last_name: formData.lastName,
             // Non-invited signups don't pass a team name; the backend creates a
-            // placeholder team that is renamed during onboarding.
+            // placeholder team, which its admin can rename in the settings.
             ...(formData.teamInviteUUID && { team_invite_uuid: formData.teamInviteUUID }),
           }),
         }),

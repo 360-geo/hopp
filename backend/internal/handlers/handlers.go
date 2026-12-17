@@ -141,7 +141,6 @@ func (h *AuthHandler) SocialLoginCallback(c echo.Context) error {
 	var u models.User
 	// Will be used to get Slack's team name in case its not an invite
 	var teamName string
-	isNewUser := false // Flag to track if a new user was created
 
 	// Execute everything in a transaction
 	err = h.DB.Transaction(func(tx *gorm.DB) error {
@@ -149,8 +148,6 @@ func (h *AuthHandler) SocialLoginCallback(c echo.Context) error {
 		result := tx.Where("email = ?", user.Email).First(&u)
 
 		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
-			isNewUser = true // Mark as new user
-
 			var assignedTeamID *uint
 
 			// Check if the user has a team invite UUID
@@ -361,11 +358,6 @@ func (h *AuthHandler) SocialLoginCallback(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 
-	// Send welcome email if a new user was created
-	if isNewUser && h.EmailClient != nil {
-		h.EmailClient.SendWelcomeEmail(&u)
-	}
-
 	// Create a JWT token
 	token, err := h.JwtIssuer.GenerateToken(u.Email)
 	if err != nil {
@@ -470,11 +462,11 @@ func (h *AuthHandler) ManualSignUp(c echo.Context) error {
 	}
 
 	// Non-invited signups become team admins. Auto-create a placeholder team so
-	// TeamID/IsAdmin and all downstream assumptions stay intact; the real team
-	// name is collected later during onboarding (PATCH /api/auth/team). This
-	// mirrors the social-signup "{FirstName}-Team" fallback and avoids teamless
-	// users. Team creation and the user insert run in one transaction so a failed
-	// user insert (e.g. duplicate email) can't leave an orphan team behind.
+	// TeamID/IsAdmin and all downstream assumptions stay intact; the admin can
+	// rename it in the settings (PATCH /api/auth/team). This mirrors the
+	// social-signup "{FirstName}-Team" fallback and avoids teamless users. Team
+	// creation and the user insert run in one transaction so a failed user insert
+	// (e.g. duplicate email) can't leave an orphan team behind.
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
 		if u.TeamID == nil {
 			teamName := strings.TrimSpace(req.TeamName)
@@ -501,11 +493,6 @@ func (h *AuthHandler) ManualSignUp(c echo.Context) error {
 	if err != nil {
 		c.Logger().Errorf("Failed to create user: %v", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to create user")
-	}
-
-	// Send welcome email after successful creation
-	if h.EmailClient != nil {
-		h.EmailClient.SendWelcomeEmail(u)
 	}
 
 	// Create a JWT token
@@ -695,20 +682,14 @@ func (h *AuthHandler) AuthenticateApp(c echo.Context) error {
 }
 
 func (h *AuthHandler) User(c echo.Context) error {
-	// Full row: the /user response includes metadata, email_subscriptions and
-	// unsubscribe_id, which are not part of the slim UserProfile.
+	// Full row: the /user response includes social_metadata, which is not part
+	// of the slim UserProfile.
 	user, isAuthenticated := h.getAuthenticatedFullUserFromJWT(c)
 	if !isAuthenticated {
 		return c.String(http.StatusUnauthorized, "Unauthorized here")
 	}
 
-	// We need additional payload for subscription information
-	userWithSubscription, err := models.GetUserWithSubscription(h.DB, user, h.Config.IsStripeEnabled())
-	if err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
-	}
-
-	return c.JSON(http.StatusOK, userWithSubscription)
+	return c.JSON(http.StatusOK, user)
 }
 
 func (h *AuthHandler) Teammates(c echo.Context) error {
@@ -794,8 +775,8 @@ func (h *AuthHandler) UpdateName(c echo.Context) error {
 }
 
 // UpdateTeam updates the authenticated admin's team. Currently only the team
-// name can be changed. Used by onboarding to rename the placeholder team created
-// at signup.
+// name can be changed. Used by the settings page, for instance to rename the
+// placeholder team created at signup.
 func (h *AuthHandler) UpdateTeam(c echo.Context) error {
 	user, isAuthenticated := h.getAuthenticatedUserFromJWT(c)
 	if !isAuthenticated {
@@ -1009,45 +990,6 @@ func (h *AuthHandler) SendTeamInvites(c echo.Context) error {
 	return c.NoContent(http.StatusOK)
 }
 
-// UpdateOnboardingFormStatus updates the user's metadata to mark the onboarding form as completed
-func (h *AuthHandler) UpdateOnboardingFormStatus(c echo.Context) error {
-	// Full row: this handler merges into the JSON `metadata` column, which is
-	// not part of the slim UserProfile.
-	user, isAuthenticated := h.getAuthenticatedFullUserFromJWT(c)
-	if !isAuthenticated {
-		return echo.NewHTTPError(http.StatusUnauthorized, "Unauthorized")
-	}
-
-	type OnboardingRequest struct {
-		Onboarding map[string]interface{} `json:"onboarding"`
-	}
-
-	req := new(OnboardingRequest)
-	if err := c.Bind(req); err != nil {
-		c.Logger().Error("Failed to bind request:", err)
-		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
-	}
-
-	// Initialize metadata if it doesn't exist
-	if user.Metadata == nil {
-		user.Metadata = make(map[string]interface{})
-	}
-
-	// Set the onboarding form data
-	user.Metadata["hasFilledOnboardingForm"] = true
-	if req.Onboarding != nil {
-		user.Metadata["onboarding"] = req.Onboarding
-	}
-
-	// Save the updated user
-	if err := h.DB.Save(user).Error; err != nil {
-		c.Logger().Error("Failed to update user metadata:", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to update onboarding status")
-	}
-
-	return c.NoContent(http.StatusOK)
-}
-
 // GetRooms returns all rooms for the user.
 // Temporary rooms (temp=true) are excluded from the listing.
 func (h *AuthHandler) GetRooms(c echo.Context) error {
@@ -1231,17 +1173,6 @@ func (h *AuthHandler) GetRoom(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusForbidden, "You don't have access to this room")
 	}
 
-	// Check if caller has access (paid or active trial)
-	hasAccess, err := checkUserHasAccess(h.DB, user, h.Config.IsStripeEnabled())
-	if err != nil {
-		c.Logger().Error("Error getting user subscription: ", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to check subscription status")
-	}
-
-	if !hasAccess {
-		return c.JSON(http.StatusPaymentRequired, map[string]string{"error": "trial-ended"})
-	}
-
 	tokens, err := generateLiveKitTokens(&h.ServerState, room.ID, user)
 	if err != nil {
 		c.Logger().Error("Failed to generate room tokens:", err)
@@ -1276,15 +1207,6 @@ func (h *AuthHandler) JoinCall(c echo.Context) error {
 
 	if !sameTeam(user.TeamID, target.TeamID) {
 		return echo.NewHTTPError(http.StatusForbidden, "You can only join calls with teammates")
-	}
-
-	hasAccess, err := checkUserHasAccess(h.DB, user, h.Config.IsStripeEnabled())
-	if err != nil {
-		c.Logger().Error("Error checking subscription: ", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to check subscription status")
-	}
-	if !hasAccess {
-		return c.JSON(http.StatusPaymentRequired, map[string]string{"error": "trial-ended"})
 	}
 
 	if h.CallState == nil {
@@ -1484,11 +1406,6 @@ func (h *AuthHandler) RemoveTeammate(c echo.Context) error {
 			return err
 		}
 
-		// Update subscription quantity if there is a subscription for the old team
-		if err := models.UpdateSubscriptionQuantity(tx, *user.TeamID); err != nil {
-			return err
-		}
-
 		return nil
 	}); err != nil {
 		c.Logger().Error("RemoveTeammate error:", err)
@@ -1497,57 +1414,10 @@ func (h *AuthHandler) RemoveTeammate(c echo.Context) error {
 
 	// Send email to removed user
 	if h.EmailClient != nil {
-		h.EmailClient.SendTeamRemovalEmail(&teammate, oldTeamName, newTeamName)
+		h.EmailClient.SendTeamRemovalEmail(&teammate, oldTeamName, newTeamName, "https://"+h.Config.Server.DeployDomain)
 	}
 
 	return c.NoContent(http.StatusNoContent)
-}
-
-// UnsubscribeUser handles both GET and POST requests for unsubscribing users.
-// Follows instructions from:
-// https://resend.com/docs/dashboard/emails/add-unsubscribe-to-transactional-emails
-func (h *AuthHandler) UnsubscribeUser(c echo.Context) error {
-	token := c.Param("token")
-	if token == "" {
-		return echo.NewHTTPError(http.StatusBadRequest, "Token is required")
-	}
-
-	// Find user by "unsubscribe" token
-	var user models.User
-	result := h.DB.Where("unsubscribe_id = ?", token).First(&user)
-	if result.Error != nil {
-		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
-			return echo.NewHTTPError(http.StatusNotFound, "User not found")
-		}
-		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to retrieve user details, cannot unsubscribe")
-	}
-
-	// Handle POST request (one-click unsubscribe)
-	if c.Request().Method == http.MethodPost {
-		// Unsubscribe user from all emails
-		if err := user.UnsubscribeFromAllEmails(h.DB); err != nil {
-			return echo.NewHTTPError(http.StatusInternalServerError, "Failed to unsubscribe")
-		}
-
-		return c.String(http.StatusOK, "You are now unsubscribed from all marketing emails 🥲")
-	}
-
-	// Handle GET request (show unsubscribe page)
-	if c.Request().Method == http.MethodGet {
-		// Check if already unsubscribed
-		if user.EmailSubscriptions.UnsubscribedAt != nil {
-			return c.Render(http.StatusOK, "unsubscribe-success.html", nil)
-		}
-
-		// Show unsubscribe form
-		data := map[string]interface{}{
-			"Email": user.Email,
-			"Token": token,
-		}
-		return c.Render(http.StatusOK, "unsubscribe-form.html", data)
-	}
-
-	return echo.NewHTTPError(http.StatusMethodNotAllowed, "Method not allowed")
 }
 
 // GetRoomsPresence returns a map of room IDs to arrays of participant IDs currently in each room.

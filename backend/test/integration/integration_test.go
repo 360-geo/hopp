@@ -82,9 +82,6 @@ func createTestUser(t *testing.T, db *gorm.DB, email, firstName, lastName, passw
 			IsAdmin:   isAdmin,
 		},
 		Password: password,
-		EmailSubscriptions: models.EmailSubscriptions{
-			MarketingEmails: true,
-		},
 	}
 
 	err := db.Create(user).Error

@@ -40,7 +40,3 @@ While there are high-quality proprietary tools for remote pair programming like 
 an open-source option of comparable quality. That's why we decided to build Hopp. High-quality remote collaboration tools
 shouldn't be a luxury. Our goal is to make Hopp as good as the proprietary tools and why not even better with the
 help of the community.
-
-To achieve this, we are building a sustainable business around Hopp. Paid plans make it possible for us to dedicate our
-full focus and best efforts to improving Hopp for the long term, while keep everything free and open-source. By choosing a
-paid option, you directly support the future of open, accessible remote collaboration.

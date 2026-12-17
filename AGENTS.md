@@ -28,11 +28,11 @@ Hopp sends no telemetry: no analytics, error reporting or notifications to outsi
 ## Tech Stack
 
 - **Monorepo**: Yarn 4 workspaces, Node.js v20, Taskfile as primary entrypoint
-- **Backend**: Go 1.25, Echo, PostgreSQL, Redis, GORM, JWT auth, Stripe, LiveKit server SDK
+- **Backend**: Go 1.25, Echo, PostgreSQL, Redis, GORM, JWT auth, LiveKit server SDK
 - **Apple apps**: Swift, SwiftUI + AppKit (Mac), CallKit (iPhone); XcodeGen
 - **Engine**: Rust, UniFFI bindings for Swift; LiveKit on iPhone, signalling only on the Mac
 - **Core**: Rust — screen capture, remote input, LiveKit streaming, camera window and screensharing window (winit + iced + wgpu, native OS windows)
-- **Web App**: React + TypeScript, Vite, TanStack Query, Radix + Headless UI, Tailwind
+- **Web App**: React + TypeScript, Vite, TanStack Query, Radix, Tailwind
 
 ## Commands
 

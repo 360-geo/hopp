@@ -146,7 +146,7 @@ func getAuthenticatedUserFromJWTCommon(c echo.Context, jwtIssuer common.JWTIssue
 
 // getAuthenticatedFullUserFromJWTCommon returns the full authenticated user row.
 // Use this only on paths that read or write fields outside UserProfile
-// (metadata, email_subscriptions, hashed_password, ...).
+// (social_metadata, hashed_password, ...).
 func getAuthenticatedFullUserFromJWTCommon(c echo.Context, jwtIssuer common.JWTIssuer, db *gorm.DB) (*models.User, bool) {
 	email, err := jwtIssuer.GetUserEmail(c)
 	if err != nil {
@@ -169,30 +169,9 @@ func (h *AuthHandler) getAuthenticatedFullUserFromJWT(c echo.Context) (*models.U
 	return getAuthenticatedFullUserFromJWTCommon(c, h.JwtIssuer, h.DB)
 }
 
-func (bh *BillingHandler) getAuthenticatedUserFromJWT(c echo.Context) (*models.UserProfile, bool) {
-	return getAuthenticatedUserFromJWTCommon(c, bh.JwtIssuer, bh.DB)
-}
-
 // sameTeam reports whether two team references point at the same team.
 // A missing team never matches, not even another missing team, so callers that
 // have not been assigned to a team are denied rather than matched together.
 func sameTeam(a, b *uint) bool {
 	return a != nil && b != nil && *a == *b
-}
-
-// checkUserHasAccess checks if a user has an active subscription or trial.
-// Returns true if the user is a Pro subscriber or has an active trial, false otherwise.
-// Returns an error if the subscription check fails.
-func checkUserHasAccess(db *gorm.DB, user *models.UserProfile, stripeEnabled bool) (bool, error) {
-	// If user has no team, they have no subscription or trial access
-	if user.TeamID == nil {
-		return false, nil
-	}
-
-	access, err := models.GetTeamAccess(db, *user.TeamID, stripeEnabled)
-	if err != nil {
-		return false, fmt.Errorf("failed to get user subscription: %w", err)
-	}
-
-	return access.Active(time.Now()), nil
 }

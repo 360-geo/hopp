@@ -8,9 +8,7 @@ import (
 
 type Team struct {
 	gorm.Model
-	Name            string  `gorm:"not null" json:"name" validate:"required"`
-	IsManualUpgrade bool    `gorm:"default:false" json:"is_manual_upgrade"`
-	BillingEmail    *string `gorm:"default:null" json:"billing_email" validate:"omitempty,email"`
+	Name string `gorm:"not null" json:"name" validate:"required"`
 	// IsOIDCTeam marks the team that OIDC users join in single-team mode
 	// (OIDC_SINGLE_TEAM). It is set when the first such user creates the team.
 	IsOIDCTeam bool `gorm:"column:is_oidc_team;default:false" json:"-"`
@@ -19,25 +17,6 @@ type Team struct {
 func GetTeamByID(db *gorm.DB, id string) (*Team, error) {
 	var team Team
 	result := db.Where("id = ?", id).First(&team)
-
-	if result.Error != nil {
-		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
-			return nil, errors.New("Team not found")
-		}
-		return nil, result.Error
-	}
-	return &team, nil
-}
-
-func GetTeamMembersByTeamID(db *gorm.DB, teamID uint) ([]User, error) {
-	var users []User
-	result := db.Where("team_id = ?", teamID).Find(&users)
-	return users, result.Error
-}
-
-func GetTeamWithSubscription(db *gorm.DB, id string) (*Team, error) {
-	var team Team
-	result := db.Preload("Subscription").Where("id = ?", id).First(&team)
 
 	if result.Error != nil {
 		if errors.Is(result.Error, gorm.ErrRecordNotFound) {

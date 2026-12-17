@@ -120,7 +120,6 @@ pub enum CallFailure {
     Busy,
     /// We're already ringing them.
     AlreadyCalling,
-    TrialEnded,
     NoAnswer,
     /// The call we asked to join is over.
     NotInCall,
@@ -1500,7 +1499,6 @@ impl Inner {
                 let failure = match reason.as_deref() {
                     Some("in-call") => CallFailure::Busy,
                     Some("already-calling") => CallFailure::AlreadyCalling,
-                    Some("trial-ended") => CallFailure::TrialEnded,
                     _ => CallFailure::Rejected,
                 };
                 self.fail_outgoing(None, failure);
@@ -1775,11 +1773,8 @@ impl Inner {
             if state.generation != generation || !state.awaiting_tokens {
                 return;
             }
-            let failure = match error {
-                EngineError::Server { status: 402 } => CallFailure::TrialEnded,
-                e => CallFailure::Media {
-                    message: format!("{what}: {e}"),
-                },
+            let failure = CallFailure::Media {
+                message: format!("{what}: {error}"),
             };
             vec![
                 state.transition(CallState::Idle),
@@ -3128,7 +3123,7 @@ mod tests {
             matches!(e, EngineEvent::CallEnded)
         });
 
-        // A room the trial doesn't cover any more.
+        // A room the server doesn't let us into.
         let generation = {
             let mut state = engine.inner.state.lock();
             state.transition(joining);
@@ -3137,12 +3132,12 @@ mod tests {
         };
         engine
             .inner
-            .http_join_failed(generation, EngineError::Server { status: 402 }, "joining");
+            .http_join_failed(generation, EngineError::Server { status: 403 }, "joining");
         wait_for(&rx, Duration::from_secs(1), |e| {
             matches!(
                 e,
                 EngineEvent::CallFailed {
-                    failure: CallFailure::TrialEnded
+                    failure: CallFailure::Media { .. }
                 }
             )
         });

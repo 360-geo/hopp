@@ -14,7 +14,6 @@ import { z } from "zod";
 import CreatableSelect from "react-select/creatable";
 import { AuthenticationDialog } from "@/components/AuthenticationDialog";
 import { appTargetFrom, openApp } from "@/lib/open-app";
-import { SubscriptionSuccessModal } from "@/components/SubscriptionSuccessModal";
 import PairingBuddy from "@/assets/PairingBuddy.webp";
 
 // Create email validation schema using zod
@@ -36,9 +35,6 @@ export function Dashboard() {
   // A sign-in for the app ends here (see appHandoffPath).
   const appTarget = appTargetFrom(searchParams.get("client"));
   const openedApp = useRef(false);
-  const [showSubscriptionSuccess, setShowSubscriptionSuccess] = useState(
-    searchParams.get("subscription_success") === "true",
-  );
 
   // Updated state for react-select
   const [emailOptions, setEmailOptions] = useState<EmailOption[]>([]);
@@ -136,14 +132,6 @@ export function Dashboard() {
     navigate(`?${newSearchParams.toString()}`, { replace: true });
   }, [searchParams, navigate]);
 
-  const onSubscriptionSuccessOpenChange = useCallback(() => {
-    setShowSubscriptionSuccess(false);
-    // Remove `subscription_success=true` from the URL
-    const newSearchParams = new URLSearchParams(searchParams);
-    newSearchParams.delete("subscription_success");
-    navigate(`?${newSearchParams.toString()}`, { replace: true });
-  }, [searchParams, navigate]);
-
   return (
     <div className="flex flex-col w-full">
       <AuthenticationDialog
@@ -152,7 +140,6 @@ export function Dashboard() {
         appAuthToken={appAuthToken}
         target={appTarget}
       />
-      <SubscriptionSuccessModal open={showSubscriptionSuccess} onOpenChange={onSubscriptionSuccessOpenChange} />
 
       <h2 className="h2-section min-w-full">Dashboard</h2>
 

@@ -3,7 +3,6 @@ package config
 import (
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 
 	"github.com/joho/godotenv"
@@ -65,18 +64,6 @@ type Config struct {
 	Resend struct {
 		APIKey        string
 		DefaultSender string
-	}
-	Stripe struct {
-		SecretKey         string
-		PublishableKey    string
-		WebhookSecret     string
-		PaidPriceID       string // Price ID for monthly paid tier
-		PaidYearlyPriceID string // Price ID for yearly paid tier
-		SuccessURL        string
-		CancelURL         string
-		// TrialPeriodDays is the length of the card-on-file trial Stripe starts
-		// at checkout. Set to 0 to disable the trial (charge immediately).
-		TrialPeriodDays int64
 	}
 	Turnstile struct {
 		SecretKey string
@@ -189,39 +176,6 @@ func Load() (*Config, error) {
 		c.Resend.DefaultSender = "noreply@" + c.Server.DeployDomain
 	}
 
-	// Stripe configuration
-	c.Stripe.SecretKey = os.Getenv("STRIPE_SECRET_KEY")
-	c.Stripe.PublishableKey = os.Getenv("STRIPE_PUBLISHABLE_KEY")
-	c.Stripe.WebhookSecret = os.Getenv("STRIPE_WEBHOOK_SECRET")
-	c.Stripe.PaidPriceID = os.Getenv("STRIPE_PAID_PRICE_ID")
-	c.Stripe.PaidYearlyPriceID = os.Getenv("STRIPE_PAID_YEARLY_PRICE_ID")
-
-	// Card-on-file trial length. Defaults to 14 days; STRIPE_TRIAL_PERIOD_DAYS=0
-	// disables the trial so checkout charges immediately.
-	c.Stripe.TrialPeriodDays = 14
-	if v := os.Getenv("STRIPE_TRIAL_PERIOD_DAYS"); v != "" {
-		days, err := strconv.ParseInt(v, 10, 64)
-		if err != nil || days < 0 {
-			fmt.Printf("WARNING: STRIPE_TRIAL_PERIOD_DAYS must be a non-negative integer, got: %s. Falling back to 14.\n", v)
-		} else {
-			c.Stripe.TrialPeriodDays = days
-		}
-	}
-
-	for _, entry := range []struct{ name, val string }{
-		{"STRIPE_PAID_PRICE_ID", c.Stripe.PaidPriceID},
-		{"STRIPE_PAID_YEARLY_PRICE_ID", c.Stripe.PaidYearlyPriceID},
-	} {
-		if entry.val != "" && !strings.HasPrefix(entry.val, "price_") {
-			fmt.Printf("WARNING: %s should start with 'price_', but got: %s\n", entry.name, entry.val)
-			fmt.Println("Please check your Stripe dashboard for the correct Price ID (not Product ID)")
-			return c, fmt.Errorf("%s should start with 'price_', but got: %s", entry.name, entry.val)
-		}
-	}
-
-	c.Stripe.SuccessURL = fmt.Sprintf("https://%s/subscription/success", c.Server.DeployDomain)
-	c.Stripe.CancelURL = fmt.Sprintf("https://%s/subscription/cancel", c.Server.DeployDomain)
-
 	c.Turnstile.SecretKey = os.Getenv("CLOUDFLARE_SECRET_KEY")
 
 	if err := loadAPNs(c); err != nil {
@@ -268,16 +222,9 @@ func loadAPNs(c *Config) error {
 
 // IsTurnstileEnabled reports whether Cloudflare Turnstile verification is
 // configured. Self-hosted deployments without CLOUDFLARE_SECRET_KEY skip
-// verification so email/password auth remains usable, mirroring IsStripeEnabled.
+// verification so email/password auth remains usable.
 func (c *Config) IsTurnstileEnabled() bool {
 	return c.Turnstile.SecretKey != ""
-}
-
-// IsStripeEnabled reports whether Stripe billing is configured. Self-hosted
-// deployments without STRIPE_SECRET_KEY bypass the trial guard and are treated
-// as Pro.
-func (c *Config) IsStripeEnabled() bool {
-	return c.Stripe.SecretKey != ""
 }
 
 // IsOIDCConfigured reports whether the generic OpenID Connect provider is

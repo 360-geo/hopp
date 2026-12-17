@@ -1,12 +1,11 @@
 -- Simple mock data for testing
 INSERT INTO
-    teams (id, name, created_at, updated_at, is_manual_upgrade)
+    teams (id, name, created_at, updated_at)
 SELECT
     1,
     'Dunder Mifflin',
     NOW(),
-    NOW(),
-    true
+    NOW()
 WHERE
     NOT EXISTS (
         SELECT
@@ -29,8 +28,7 @@ INSERT INTO
         "avatar_url",
         "created_at",
         "updated_at",
-        "social_metadata",
-        "unsubscribe_id"
+        "social_metadata"
     )
 VALUES
     (
@@ -44,8 +42,7 @@ VALUES
         'https://upload.wikimedia.org/wikipedia/en/5/56/PrisonMike.png',
         NOW(),
         NOW(),
-        null,
-        '9969ac04-24a0-4fd4-9f22-2302406b1706'
+        null
     ),
     (
         '0195013f-bf8a-706f-a4f0-11d87ef40fce',
@@ -58,7 +55,6 @@ VALUES
         'https://www.myany.city/sites/default/files/styles/scaled_cropped_medium__260x260/public/field/image/node-related-images/sample-dwight-k-schrute.jpg?itok=8TfRscbA',
         NOW(),
         NOW(),
-        null,
-        '9a5fc5f7-63a5-46ec-b50a-e4808d79e69f'
+        null
     ) ON CONFLICT (id) DO NOTHING;
 

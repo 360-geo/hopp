@@ -400,7 +400,6 @@ func initiateCall(ctx echo.Context, s *common.ServerState, ws *lockedConn, rdb *
 		return
 	}
 
-	// Check if the caller's team is in trial or paid tier
 	caller, err := models.GetUserByID(s.DB, callerId)
 	if err != nil {
 		ctx.Logger().Error("Error getting caller: ", err)
@@ -416,28 +415,6 @@ func initiateCall(ctx echo.Context, s *common.ServerState, ws *lockedConn, rdb *
 		ctx.Logger().Warn("Blocked call to non-teammate: ", callerId, " -> ", calleeID)
 		s.Redis.Del(rdbCtx, dedupeKey)
 		sendCalleeOfflineMessage(ctx, ws, calleeID)
-		return
-	}
-
-	// Check if caller has access (paid or active trial)
-	hasAccess, err := checkUserHasAccess(s.DB, &caller.UserProfile, s.Config.IsStripeEnabled())
-	if err != nil {
-		ctx.Logger().Error("Error getting caller subscription: ", err)
-		s.Redis.Del(rdbCtx, dedupeKey)
-		sendWSErrorMessage(ws, "Failed to check subscription status")
-		return
-	}
-
-	if !hasAccess {
-		ctx.Logger().Warn("Caller does not have active subscription or trial: ", callerId)
-		s.Redis.Del(rdbCtx, dedupeKey)
-		msg := messages.NewRejectCallMessage(calleeID, "trial-ended")
-		msgJSON, err := json.Marshal(msg)
-		if err != nil {
-			ctx.Logger().Error("Error marshalling reject message: ", err)
-			return
-		}
-		ws.WriteMessage(websocket.TextMessage, msgJSON)
 		return
 	}
 

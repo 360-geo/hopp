@@ -86,7 +86,6 @@ extension CallFailure {
         case .rejected: "They declined the call."
         case .busy: "They're in another call."
         case .alreadyCalling: "Already calling them."
-        case .trialEnded: "The trial has ended."
         case .noAnswer: "No answer."
         case .notInCall: "Their call is over."
         case .media(let message): "The call failed: \(message)"

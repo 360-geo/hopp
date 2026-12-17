@@ -14,26 +14,9 @@ import (
 // EmailClient is an interface for sending emails
 type EmailClient interface {
 	SendAsync(toEmail, subject, htmlBody string)
-	SendWelcomeEmail(user *models.User)
 	SendPasswordResetEmail(toEmail, resetToken string)
 	SendTeamInvitationEmail(inviterName, teamName, inviteLink, toEmail string)
-	SendTeamRemovalEmail(user *models.User, oldTeamName, newTeamName string)
-	SendSubscriptionConfirmationEmail(user *models.User)
-	SendSubscriptionTrialEmail(user *models.User)
-	SendSubscriptionCancellationEmail(user *models.User)
-	SendInvoiceEmail(toEmail string, data InvoiceEmailData)
-}
-
-// InvoiceEmailData contains the data needed to send an invoice email
-type InvoiceEmailData struct {
-	// e.g. "AFFUTBBC-1234"
-	InvoiceNumber string
-	// e.g. "Jan 3 - Feb 3, 2026"
-	Period string
-	// e.g. "https://invoice.stripe.com/i/aa..."
-	HostedInvoiceURL string
-	// e.g. "https://pay.stripe.com/invoice/..."
-	InvoicePDFURL string
+	SendTeamRemovalEmail(user *models.User, oldTeamName, newTeamName, appURL string)
 }
 
 // ResendEmailClient implements EmailClient using the Resend service
@@ -107,26 +90,6 @@ func (c *ResendEmailClient) SendAsync(toEmail, subject, htmlBody string) {
 	}()
 }
 
-// SendWelcomeEmail sends a welcome email to a new user
-func (c *ResendEmailClient) SendWelcomeEmail(user *models.User) {
-	if user == nil {
-		c.logger.Error("Cannot send welcome email to nil user")
-		return
-	}
-
-	htmlBody, err := renderTemplate("web/emails/hopp-welcome.html", map[string]string{
-		"{first_name}": user.FirstName,
-	})
-	if err != nil {
-		c.logger.Errorf("Failed to read welcome email template: %v", err)
-		return
-	}
-
-	subject := "Welcome to Hopp " + user.FirstName
-
-	c.SendAsync(user.Email, subject, htmlBody)
-}
-
 func (c *ResendEmailClient) SendPasswordResetEmail(toEmail, resetLink string) {
 	if toEmail == "" || resetLink == "" {
 		c.logger.Error("Cannot send password reset email with empty email or link")
@@ -169,7 +132,7 @@ func (c *ResendEmailClient) SendTeamInvitationEmail(inviterName, teamName, invit
 }
 
 // SendTeamRemovalEmail sends an email to a user who has been removed from a team
-func (c *ResendEmailClient) SendTeamRemovalEmail(user *models.User, oldTeamName, newTeamName string) {
+func (c *ResendEmailClient) SendTeamRemovalEmail(user *models.User, oldTeamName, newTeamName, appURL string) {
 	if user == nil {
 		c.logger.Error("Cannot send team removal email to nil user")
 		return
@@ -179,6 +142,7 @@ func (c *ResendEmailClient) SendTeamRemovalEmail(user *models.User, oldTeamName,
 		"{first_name}":    user.FirstName,
 		"{old_team_name}": oldTeamName,
 		"{new_team_name}": newTeamName,
+		"{app_url}":       appURL,
 	})
 	if err != nil {
 		c.logger.Errorf("Failed to read team removal email template: %v", err)
@@ -188,88 +152,4 @@ func (c *ResendEmailClient) SendTeamRemovalEmail(user *models.User, oldTeamName,
 	subject := fmt.Sprintf("Hopp: You've been removed from %s", oldTeamName)
 
 	c.SendAsync(user.Email, subject, htmlBody)
-}
-
-// SendSubscriptionConfirmationEmail sends a subscription confirmation email
-func (c *ResendEmailClient) SendSubscriptionConfirmationEmail(user *models.User) {
-	if user == nil {
-		c.logger.Error("Cannot send subscription confirmation email to nil user")
-		return
-	}
-
-	htmlBody, err := renderTemplate("web/emails/hopp-subscription.html", map[string]string{
-		"{first_name}": user.FirstName,
-	})
-	if err != nil {
-		c.logger.Errorf("Failed to read subscription confirmation email template: %v", err)
-		return
-	}
-
-	subject := "Welcome to Hopp Pro 🎉"
-
-	c.SendAsync(user.Email, subject, htmlBody)
-}
-
-// SendSubscriptionTrialEmail sends the email for a newly started card-on-file
-// trial (distinct from a paid subscription confirmation/re-activation).
-func (c *ResendEmailClient) SendSubscriptionTrialEmail(user *models.User) {
-	if user == nil {
-		c.logger.Error("Cannot send subscription trial email to nil user")
-		return
-	}
-
-	htmlBody, err := renderTemplate("web/emails/hopp-subscription-trial.html", map[string]string{
-		"{first_name}": user.FirstName,
-	})
-	if err != nil {
-		c.logger.Errorf("Failed to read subscription trial email template: %v", err)
-		return
-	}
-
-	subject := "Your Hopp Pro trial has started 🎉"
-
-	c.SendAsync(user.Email, subject, htmlBody)
-}
-
-// SendSubscriptionCancellationEmail sends a subscription cancellation email
-func (c *ResendEmailClient) SendSubscriptionCancellationEmail(user *models.User) {
-	if user == nil {
-		c.logger.Error("Cannot send subscription cancellation email to nil user")
-		return
-	}
-
-	htmlBody, err := renderTemplate("web/emails/hopp-unsubscribe.html", map[string]string{
-		"{first_name}": user.FirstName,
-	})
-	if err != nil {
-		c.logger.Errorf("Failed to read subscription cancellation email template: %v", err)
-		return
-	}
-
-	subject := "We're sorry to see you go 😢"
-
-	c.SendAsync(user.Email, subject, htmlBody)
-}
-
-// SendInvoiceEmail sends an invoice email with links to view and download the invoice
-func (c *ResendEmailClient) SendInvoiceEmail(toEmail string, data InvoiceEmailData) {
-	if toEmail == "" {
-		c.logger.Error("Cannot send invoice email to empty email address")
-		return
-	}
-
-	htmlBody, err := renderTemplate("web/emails/hopp-invoice.html", map[string]string{
-		"{invoice_number}": data.InvoiceNumber,
-		"{period}":         data.Period,
-		"{view_link}":      data.HostedInvoiceURL,
-		"{download_link}":  data.InvoicePDFURL,
-	})
-	if err != nil {
-		c.logger.Errorf("Failed to read invoice email template: %v", err)
-		return
-	}
-
-	subject := fmt.Sprintf("Invoice #%s from Hopp 🏀", data.InvoiceNumber)
-
-	c.SendAsync(toEmail, subject, htmlBody)
 }
