@@ -7,7 +7,6 @@ import (
 	"hopp-backend/internal/config"
 	"hopp-backend/internal/email"
 	"hopp-backend/internal/models"
-	"hopp-backend/internal/notifications"
 	"io"
 	"net/http"
 	"strconv"
@@ -450,7 +449,6 @@ func (bh *BillingHandler) handleSubscriptionUpdated(c echo.Context, event stripe
 		// on subsequent updated events.
 		dbSub.Status = models.StatusCanceled
 		if !wasCancelAtPeriodEnd {
-			_ = notifications.SendTelegramNotification(fmt.Sprintf("Team ID: %s - subscription cancelled", strconv.Itoa(int(dbSub.TeamID))), bh.Config)
 
 			adminUser, err := models.GetAdminUserForTeam(bh.DB, dbSub.TeamID)
 			if err != nil {
@@ -458,7 +456,6 @@ func (bh *BillingHandler) handleSubscriptionUpdated(c echo.Context, event stripe
 			} else if adminUser != nil && bh.EmailClient != nil {
 				c.Logger().Infof("Sending subscription cancellation email to admin user: %s", adminUser.Email)
 				bh.EmailClient.SendSubscriptionCancellationEmail(adminUser)
-				_ = notifications.SendTelegramNotification(fmt.Sprintf("🥲🥲🥲 Team ID: %s - subscription cancelled", strconv.Itoa(int(dbSub.TeamID))), bh.Config)
 			}
 		}
 	case wasCancelAtPeriodEnd:
@@ -466,7 +463,6 @@ func (bh *BillingHandler) handleSubscriptionUpdated(c echo.Context, event stripe
 		// (trialing or active).
 		dbSub.Status = mapStripeSubscriptionStatus(subscription.Status)
 		c.Logger().Infof("Revoking cancelled subscription: %s", subscription.ID)
-		_ = notifications.SendTelegramNotification(fmt.Sprintf("Team ID: %s - subscription cancellation revoked", strconv.Itoa(int(dbSub.TeamID))), bh.Config)
 	default:
 		// No pending-cancellation flag change. Sync the real Stripe status so
 		// transitions we don't trigger ourselves are reflected: a card-on-file
@@ -540,7 +536,6 @@ func (bh *BillingHandler) handleSubscriptionDeleted(c echo.Context, event stripe
 		return err
 	}
 
-	_ = notifications.SendTelegramNotification(fmt.Sprintf("Team ID: %s - subscription deleted", strconv.Itoa(int(dbSub.TeamID))), bh.Config)
 	return nil
 }
 
@@ -691,8 +686,6 @@ func (bh *BillingHandler) handleCheckoutSessionCompleted(c echo.Context, event s
 			bh.EmailClient.SendSubscriptionConfirmationEmail(adminUser)
 		}
 	}
-
-	_ = notifications.SendTelegramNotification(fmt.Sprintf("💸💸💸 Team ID: %s - subscription activated", strconv.Itoa(int(dbSub.TeamID))), bh.Config)
 
 	return nil
 }

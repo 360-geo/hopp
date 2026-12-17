@@ -16,15 +16,6 @@ export const URLS = {
   API_BASE_URL: explicitBase || "localhost:1926",
 } as const;
 
-export const META = {
-  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-  // @ts-ignore - MODE is set by the Vite environment
-  DEV_MODE: import.meta.env.MODE === "development",
-  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-  // @ts-ignore - VITE_DISABLE_TELEMETRY is defined by us with Vite naming convention
-  DISABLE_TELEMETRY: import.meta.env.VITE_DISABLE_TELEMETRY === "true",
-};
-
 export const BACKEND_URLS = {
   BASE: baseUrl,
   AUTHENTICATE_APP: `${baseUrl}/api/auth/authenticate-app`,

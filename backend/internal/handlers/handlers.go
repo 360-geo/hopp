@@ -9,7 +9,6 @@ import (
 	"hopp-backend/internal/config"
 	"hopp-backend/internal/livekitutil"
 	"hopp-backend/internal/models"
-	"hopp-backend/internal/notifications"
 	"net/http"
 	"strconv"
 	"strings"
@@ -334,13 +333,8 @@ func (h *AuthHandler) SocialLoginCallback(c echo.Context) error {
 
 							teammateCount := len(teammates)
 							if teammateCount > 0 {
-								message := fmt.Sprintf("🚨 User %s attempted to change teams but has %d teammate(s). Invitation UUID: %s",
-									u.ID,
-									teammateCount,
-									inviteUUID)
 								c.Logger().Warnf("User %s attempted to change teams via social auth but has %d teammate(s). Invitation UUID: %s",
 									u.ID, teammateCount, inviteUUID)
-								_ = notifications.SendTelegramNotification(message, h.Config)
 							} else {
 								teamID := uint(invitation.TeamID)
 								u.TeamID = &teamID
@@ -377,8 +371,6 @@ func (h *AuthHandler) SocialLoginCallback(c echo.Context) error {
 	if err != nil {
 		return c.String(http.StatusInternalServerError, "Failed to generate token")
 	}
-
-	_ = notifications.SendTelegramNotification(fmt.Sprintf("New sign-in: %s", u.ID), h.Config)
 
 	// Redirect to the web app with the JWT token
 	return c.Redirect(http.StatusFound, fmt.Sprintf("/login?token=%s", token))
@@ -522,8 +514,6 @@ func (h *AuthHandler) ManualSignUp(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to generate token")
 	}
 
-	_ = notifications.SendTelegramNotification(fmt.Sprintf("New sign-up: %s", u.ID), h.Config)
-
 	return c.JSON(http.StatusCreated, map[string]string{"token": token})
 }
 
@@ -568,8 +558,6 @@ func (h *AuthHandler) ManualSignIn(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to generate token")
 	}
-
-	_ = notifications.SendTelegramNotification(fmt.Sprintf("New sign-in: %s", u.ID), h.Config)
 
 	return c.JSON(http.StatusOK, map[string]string{"token": token})
 }
@@ -618,7 +606,6 @@ func (h *AuthHandler) ForgotPassword(c echo.Context) error {
 			return echo.NewHTTPError(http.StatusInternalServerError, "Failed to create password reset token")
 		}
 		resetPasswordToken = resetToken
-
 	}
 
 	baseURL := "https://" + h.Config.Server.DeployDomain
@@ -1107,9 +1094,6 @@ func (h *AuthHandler) CreateRoom(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to create room")
 	}
 
-	// Send Telegram notification for room creation
-	_ = notifications.SendTelegramNotification(fmt.Sprintf("Room created: '%s' by user %s", room.Name, user.ID), h.Config)
-
 	return c.JSON(http.StatusOK, room)
 }
 
@@ -1150,9 +1134,6 @@ func (h *AuthHandler) UpdateRoom(c echo.Context) error {
 	if err := h.DB.Save(&room).Error; err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to create room")
 	}
-
-	// Send Telegram notification for room modification
-	_ = notifications.SendTelegramNotification(fmt.Sprintf("Room modified: '%s' by user %s", room.Name, user.ID), h.Config)
 
 	return c.JSON(http.StatusOK, room)
 }
@@ -1258,7 +1239,6 @@ func (h *AuthHandler) GetRoom(c echo.Context) error {
 	}
 
 	if !hasAccess {
-		_ = notifications.SendTelegramNotification(fmt.Sprintf("Unsubscribed user %s tried to join room %s", user.ID, room.Name), h.Config)
 		return c.JSON(http.StatusPaymentRequired, map[string]string{"error": "trial-ended"})
 	}
 
@@ -1277,8 +1257,6 @@ func (h *AuthHandler) GetRoom(c echo.Context) error {
 	}
 
 	broadcastPresenceChanged(c, &h.ServerState, user.ID)
-
-	_ = notifications.SendTelegramNotification(fmt.Sprintf("User %s joined the %s room", user.ID, room.Name), h.Config)
 
 	return c.JSON(http.StatusOK, tokens)
 }
@@ -1306,7 +1284,6 @@ func (h *AuthHandler) JoinCall(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to check subscription status")
 	}
 	if !hasAccess {
-		_ = notifications.SendTelegramNotification(fmt.Sprintf("Unsubscribed user %s tried to join call with %s", user.ID, target.ID), h.Config)
 		return c.JSON(http.StatusPaymentRequired, map[string]string{"error": "trial-ended"})
 	}
 
@@ -1366,8 +1343,6 @@ func (h *AuthHandler) JoinCall(c echo.Context) error {
 
 	broadcastPresenceChanged(c, &h.ServerState, user.ID)
 
-	_ = notifications.SendTelegramNotification(fmt.Sprintf("User %s joined call with %s", user.ID, target.ID), h.Config)
-
 	return c.JSON(http.StatusOK, joinCallResponse{
 		LivekitTokenSet: tokens,
 		Room:            room,
@@ -1416,13 +1391,6 @@ func (h *AuthHandler) ChangeTeam(c echo.Context) error {
 	teammateCount := len(teammates)
 
 	if teammateCount > 0 {
-		// Send telegram notification for attention
-		message := fmt.Sprintf("🚨 User %s attempted to change teams but has %d teammate(s). Invitation UUID: %s",
-			user.ID,
-			teammateCount,
-			invitationUUID)
-
-		_ = notifications.SendTelegramNotification(message, h.Config)
 
 		return echo.NewHTTPError(http.StatusConflict, fmt.Sprintf("Cannot change teams: you currently have %d teammate(s). Please contact support for assistance.", teammateCount))
 	}

@@ -4,11 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"hopp-backend/internal/common"
 	"hopp-backend/internal/messages"
 	"hopp-backend/internal/models"
-	"hopp-backend/internal/notifications"
 	"hopp-backend/internal/redisutil"
 	"net/http"
 	"sync"
@@ -226,7 +224,6 @@ func CreateWSHandler(server *common.ServerState) echo.HandlerFunc {
 				default:
 					c.Logger().Warn("Unknown message type")
 				}
-
 			}
 		}()
 
@@ -441,7 +438,6 @@ func initiateCall(ctx echo.Context, s *common.ServerState, ws *lockedConn, rdb *
 			return
 		}
 		ws.WriteMessage(websocket.TextMessage, msgJSON)
-		_ = notifications.SendTelegramNotification(fmt.Sprintf("Unsubscribed user %s tried to call", caller.ID), s.Config)
 		return
 	}
 
@@ -614,8 +610,6 @@ func acceptCall(ctx echo.Context, s *common.ServerState, calleeID, device string
 	}
 
 	broadcastPresenceChanged(ctx, s, callerID)
-
-	_ = notifications.SendTelegramNotification(fmt.Sprintf("Call started: %s -> %s", caller.ID, callee.ID), s.Config)
 }
 
 func sendCommonErrorMessage(s *common.ServerState, err string, userIDs ...string) {

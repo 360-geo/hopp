@@ -167,7 +167,6 @@ impl MouseObserver {
                         }
                         CGEventType::TapDisabledByTimeout => {
                             log::error!("Tap disabled by timeout");
-                            sentry_utils::upload_logs_event("Tap disabled by timeout".to_string());
                             *tap_disabled_clone.lock().unwrap() = true;
                         }
                         _ => {

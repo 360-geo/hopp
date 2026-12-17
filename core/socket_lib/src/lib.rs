@@ -130,12 +130,6 @@ pub struct CallStartMessage {
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct SentryMetadata {
-    pub user_id: String,
-    pub app_version: String,
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct DrawingEnabled {
     pub permanent: bool,
 }
@@ -238,7 +232,6 @@ pub enum Message {
     Ping,
     ControllerCursorEnabled(bool),
     LivekitServerUrl(String),
-    SentryMetadata(SentryMetadata),
     DrawingEnabled(DrawingEnabled),
     ListAudioDevices,
     AudioDeviceList(Vec<AudioDevice>),
@@ -311,7 +304,6 @@ pub enum Message {
     SetScreenShareResolution(ScreenShareResolution),
     SetScreenSharePickerMode(ScreenSharePickerMode),
     SetAppVeilBundleIds(Vec<String>),
-    SetTelemetryEnabled(bool),
     /// Whether hopp_core shows a Dock icon, and so is in Cmd-Tab, while a
     /// teammate's shared screen is shown (Hopp → core).
     SetDockIconWhileViewing(bool),

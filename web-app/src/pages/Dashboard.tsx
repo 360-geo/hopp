@@ -15,7 +15,6 @@ import CreatableSelect from "react-select/creatable";
 import { AuthenticationDialog } from "@/components/AuthenticationDialog";
 import { appTargetFrom, openApp } from "@/lib/open-app";
 import { SubscriptionSuccessModal } from "@/components/SubscriptionSuccessModal";
-import { usePostHog } from "posthog-js/react";
 import PairingBuddy from "@/assets/PairingBuddy.webp";
 
 // Create email validation schema using zod
@@ -44,7 +43,6 @@ export function Dashboard() {
   // Updated state for react-select
   const [emailOptions, setEmailOptions] = useState<EmailOption[]>([]);
   const [emailError, setEmailError] = useState<string | null>(null);
-  const posthog = usePostHog();
 
   const { useQuery, useMutation } = useAPI();
   const authToken = useHoppStore((store) => store.authToken);
@@ -112,11 +110,6 @@ export function Dashboard() {
       toast.error("Please add at least one email to invite");
       return;
     }
-
-    posthog?.capture("invite_teammates_clicked", {
-      method: "email_invites",
-      invite_count: emailOptions.length,
-    });
 
     try {
       const emails = emailOptions.map((option) => option.value);
@@ -225,9 +218,6 @@ export function Dashboard() {
                   <Input id="invite-url" value={inviteUrl} disabled className="max-w-md" />
                   <CopyButton
                     onCopy={() => {
-                      posthog?.capture("invite_link_copied", {
-                        method: "copy_button",
-                      });
                       navigator.clipboard.writeText(inviteUrl);
                       toast.success("Invitation link copied to clipboard");
                     }}

@@ -281,8 +281,6 @@ impl Capturer {
                 let failures_count = stream.get_failures_count();
                 if failures_count > MAX_STREAM_FAILURES_BEFORE_EXIT {
                     log::error!("restart_stream: Too many failures, killing the process");
-                    sentry_utils::upload_logs_event("Stream failed".to_string());
-                    sentry_utils::flush(std::time::Duration::from_secs(2));
                     std::process::exit(STREAM_FAILURE_EXIT_CODE);
                 }
 
@@ -290,8 +288,6 @@ impl Capturer {
                     Ok(new_stream) => new_stream,
                     Err(_) => {
                         log::error!("restart_stream: Failed to copy stream");
-                        sentry_utils::upload_logs_event("Stream copy failed".to_string());
-                        sentry_utils::flush(std::time::Duration::from_secs(2));
                         std::process::exit(STREAM_FAILURE_EXIT_CODE);
                     }
                 };
@@ -321,8 +317,6 @@ impl Capturer {
                         Ok(new_stream) => new_stream,
                         Err(_) => {
                             log::error!("restart_stream: Failed to copy stream");
-                            sentry_utils::upload_logs_event("Stream copy failed".to_string());
-                            sentry_utils::flush(std::time::Duration::from_secs(2));
                             std::process::exit(STREAM_FAILURE_EXIT_CODE);
                         }
                     };
@@ -338,8 +332,6 @@ impl Capturer {
                         return;
                     }
                     log::error!("restart_stream: Failed to start capture after 10 retries {res:?}");
-                    sentry_utils::upload_logs_event("Stream start capture failed".to_string());
-                    sentry_utils::flush(std::time::Duration::from_secs(2));
                     std::process::exit(STREAM_FAILURE_EXIT_CODE);
                 }
 
@@ -385,7 +377,6 @@ impl Capturer {
         };
         if let Err(error) = stream.update_app_veil_filter(self.app_veil_state.clone()) {
             log::error!("refresh_app_veil_filter: failed to update capture filter: {error:?}");
-            sentry_utils::upload_logs_event("App Veil capture filter update failed".to_string());
         }
     }
 

@@ -508,8 +508,8 @@ mod tests {
     #[test]
     fn keeps_speech_and_drops_markers_and_inventions() {
         assert_eq!(
-            clean_segment("  Hoi Jaco, zie je mijn scherm? "),
-            Some("Hoi Jaco, zie je mijn scherm?".to_string())
+            clean_segment("  Hoi Bob, zie je mijn scherm? "),
+            Some("Hoi Bob, zie je mijn scherm?".to_string())
         );
         for text in [
             "",
@@ -529,10 +529,10 @@ mod tests {
         let at = Local.with_ymd_and_hms(2026, 11, 27, 9, 5, 7).unwrap();
         let line = Line {
             at,
-            speaker: "George".to_string(),
+            speaker: "Alice".to_string(),
             text: "Hallo".to_string(),
         };
-        assert_eq!(line.markdown(), "**09:05:07 George:** Hallo\n");
+        assert_eq!(line.markdown(), "**09:05:07 Alice:** Hallo\n");
     }
 
     #[test]
@@ -543,16 +543,16 @@ mod tests {
             transcripts_dir: dir.clone(),
             language: "auto".to_string(),
         };
-        let mut worker = Worker::new(config, "George".to_string());
+        let mut worker = Worker::new(config, "Alice".to_string());
         let base = worker.started_wall;
         let late = Line {
             at: base + chrono::Duration::seconds(5),
-            speaker: "Jaco".to_string(),
+            speaker: "Bob".to_string(),
             text: "Ja".to_string(),
         };
         let early = Line {
             at: base + chrono::Duration::seconds(2),
-            speaker: "George".to_string(),
+            speaker: "Alice".to_string(),
             text: "Zie je het?".to_string(),
         };
         // Completed out of order, as utterances of different speakers can.
@@ -566,10 +566,10 @@ mod tests {
         let contents = fs::read_to_string(&path).unwrap();
         let _ = fs::remove_dir_all(&dir);
         assert!(contents.starts_with("# Hopp call, "));
-        assert!(contents.contains("Speakers: George, Jaco\n"));
-        let george = contents.find("George:** Zie je het?").unwrap();
-        let jaco = contents.find("Jaco:** Ja").unwrap();
-        assert!(george < jaco);
+        assert!(contents.contains("Speakers: Alice, Bob\n"));
+        let alice = contents.find("Alice:** Zie je het?").unwrap();
+        let bob = contents.find("Bob:** Ja").unwrap();
+        assert!(alice < bob);
     }
 
     /// Needs a Whisper model and a 48 kHz mono 16-bit WAV of Dutch speech:
@@ -594,7 +594,7 @@ mod tests {
                 transcripts_dir: dir.clone(),
                 language: "nl".to_string(),
             },
-            "George".to_string(),
+            "Alice".to_string(),
         );
         let mut audio = vec![0i16; 48_000];
         audio.extend(samples);
@@ -622,7 +622,7 @@ mod tests {
         };
         let _ = fs::remove_dir_all(&dir);
         println!("{transcript}");
-        assert!(transcript.contains("George:**"));
+        assert!(transcript.contains("Alice:**"));
         // Even the tiny model gets these words of the sample right.
         assert!(transcript.to_lowercase().contains("nieuwe versie"));
     }
@@ -630,7 +630,7 @@ mod tests {
     #[test]
     fn feeding_without_a_transcription_does_nothing() {
         feed_local(&[1, 2, 3]);
-        feed_remote("Jaco", &[1, 2, 3]);
+        feed_remote("Bob", &[1, 2, 3]);
         stop();
     }
 }

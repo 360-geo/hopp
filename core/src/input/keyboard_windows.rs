@@ -178,7 +178,6 @@ impl KeyboardEventTrait for KeyboardEvent {
             Some(unicode) => unicode,
             None => {
                 log::error!("override_utf: key: {key} is not a valid unicode");
-                sentry_utils::upload_logs_event("KeyboardEvent override_utf failed".to_string());
                 0
             }
         };

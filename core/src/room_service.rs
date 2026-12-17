@@ -2504,7 +2504,7 @@ async fn handle_room_events(ctx: RoomEventContext) {
                 }
 
                 // participant_in_control uses raw UTF-8 identity, not JSON. Handle before deserialize.
-                // TODO(@konsalex): Maybe follow a JSON  type
+                // TODO: Maybe follow a JSON  type
                 // type, payload approach to be easier to work with?
                 if topic.as_deref() == Some(TOPIC_PARTICIPANT_IN_CONTROL) {
                     if let Ok(identity_str) = std::str::from_utf8(&payload) {

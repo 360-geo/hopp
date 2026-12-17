@@ -18,7 +18,7 @@ Run your own Hopp server. Includes PostgreSQL, Redis, LiveKit (WebRTC), and Cadd
 ### 1. Clone the repo
 
 ```bash
-git clone --depth 1 https://github.com/gethopp/hopp.git
+git clone --depth 1 https://github.com/360-geo/hopp.git
 cd hopp/selfhost
 ```
 
@@ -102,13 +102,11 @@ Caddy handles TLS termination on ports 80/443. LiveKit media bypasses Caddy and 
 
 The web app served by your backend works without a rebuild — it derives the API URL from `window.location` at runtime.
 
-For the desktop app, you can set a custom backend URL at runtime via **Settings > Custom Backend URL** (see [Settings docs](/features/settings)).
+In the Mac and iPhone apps, fill in your server's address in **Settings > Server**.
 
 ## Telemetry
 
-**Web app**: telemetry (PostHog analytics) is disabled by default in selfhosted builds. No data is sent to external services.
-
-**Desktop app**: when connecting to a selfhosted backend, disable telemetry from the desktop app **Settings**.
+There is none: the apps, the web app and the server send no usage data or error reports to anyone.
 
 ## Advanced
 

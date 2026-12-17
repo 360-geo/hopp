@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/gob"
 	"errors"
-	"fmt"
 	"hopp-backend/internal/callstate"
 	"hopp-backend/internal/common"
 	"hopp-backend/internal/config"
@@ -63,21 +62,6 @@ func (t *Template) Render(w io.Writer, name string, data interface{}, c echo.Con
 	return t.templates.ExecuteTemplate(w, name, data)
 }
 
-type SentryLogger struct {
-	echo.Logger
-}
-
-func (l *SentryLogger) Error(i ...interface{}) {
-	// Capture in Sentry
-	if err, ok := i[0].(error); ok {
-		handlers.CaptureError(err)
-	} else {
-		handlers.CaptureError(fmt.Errorf("%v", i...))
-	}
-	// Call original logger
-	l.Logger.Error(i...)
-}
-
 type Server struct {
 	common.ServerState
 }
@@ -85,7 +69,6 @@ type Server struct {
 func New(cfg *config.Config) *Server {
 	e := echo.New()
 	e.Validator = &CustomValidator{validator: validator.New()}
-	e.Logger = &SentryLogger{Logger: e.Logger}
 	e.Logger.SetLevel(log.DEBUG)
 
 	return &Server{
@@ -398,8 +381,6 @@ func (s *Server) setupEmailClient() {
 }
 
 func (s *Server) setupRoutes() {
-	handlers.SetupSentry(s.Echo, s.Config)
-
 	// Serve static files
 	s.Echo.Static("/static", "web/static")
 

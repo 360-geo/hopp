@@ -33,7 +33,7 @@ services:
       - cache
 
   backend:
-    image: iparaskev/hopp-backend:${HOPP_VERSION:-latest}
+    image: ghcr.io/360-geo/hopp-backend:${HOPP_VERSION:-latest}
     restart: unless-stopped
     environment:
       SERVER_HOST: 0.0.0.0
@@ -58,7 +58,6 @@ services:
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       OIDC_DISPLAY_NAME: ${OIDC_DISPLAY_NAME:-}
       OIDC_SINGLE_TEAM: ${OIDC_SINGLE_TEAM:-}
-      SENTRY_DSN: ${SENTRY_DSN:-}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
@@ -68,8 +67,6 @@ services:
       APNS_KEY_ID: ${APNS_KEY_ID:-}
       APNS_TEAM_ID: ${APNS_TEAM_ID:-}
       APNS_TOPIC: ${APNS_TOPIC:-}
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
-      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       SLACK_APP_CLIENT_ID: ${SLACK_APP_CLIENT_ID:-}
       SLACK_APP_CLIENT_SECRET: ${SLACK_APP_CLIENT_SECRET:-}
       SLACK_SIGNING_SECRET: ${SLACK_SIGNING_SECRET:-}

@@ -232,7 +232,7 @@ pub fn split_button_dropdown_wrap<'a, Message: Clone + 'a>(
 
 const MENU_LABEL_MAX_CHARS: usize = 30;
 
-// TODO(@konsalex): When we upgrade to iced 0.15 (currently dev), we will be able to use native ellipsis
+// TODO: When we upgrade to iced 0.15 (currently dev), we will be able to use native ellipsis
 fn truncate_with_ellipsis(s: &str, max_chars: usize) -> String {
     let char_count = s.chars().count();
     if char_count <= max_chars {

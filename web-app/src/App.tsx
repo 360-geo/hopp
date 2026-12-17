@@ -20,16 +20,9 @@ import { Room } from "./pages/Room";
 import { SlackJoin } from "./pages/SlackJoin";
 import { SlackIntegration } from "./pages/SlackIntegration";
 import { Integrations } from "./pages/Integrations";
-import { META } from "./constants";
-import { PostHogProvider } from "posthog-js/react";
-import { PostHogConfig } from "posthog-js";
 import { InvitationHandler } from "./pages/InvitationHandler";
 import { useCookies } from "react-cookie";
 import { appHandoffPath, appTargetFrom } from "@/lib/open-app";
-
-const posthogOptions: Partial<PostHogConfig> = {
-  api_host: "https://eu.i.posthog.com",
-};
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -114,8 +107,6 @@ const Providers = ({
   if (!requireAuth && authToken && !overrideRedirect) navigate("/dashboard");
   if (requireAuth && !authToken && !overrideRedirect) navigate("/login");
 
-  const telemetryEnabled = !META.DEV_MODE && !META.DISABLE_TELEMETRY;
-
   const authedLayout =
     bareLayout ?
       <Outlet />
@@ -128,23 +119,15 @@ const Providers = ({
 
   const authedContent = gateOnboarding ? <OnboardingGate>{authedLayout}</OnboardingGate> : authedLayout;
 
-  const content = (
-    <QueryClientProvider client={queryClient}>
-      <QueryProvider>
-        <ReactQueryDevtools initialIsOpen={false} />
-        {!authToken && <Outlet />}
-        {authToken && authedContent}
-      </QueryProvider>
-    </QueryClientProvider>
-  );
-
   return (
     <div className="w-screen h-screen">
-      {telemetryEnabled ?
-        <PostHogProvider apiKey="phc_qOumHIIkywfbcmxjoI84orWP5Wo2oZVamh83bOUeF5x" options={posthogOptions}>
-          {content}
-        </PostHogProvider>
-      : content}
+      <QueryClientProvider client={queryClient}>
+        <QueryProvider>
+          <ReactQueryDevtools initialIsOpen={false} />
+          {!authToken && <Outlet />}
+          {authToken && authedContent}
+        </QueryProvider>
+      </QueryClientProvider>
     </div>
   );
 };

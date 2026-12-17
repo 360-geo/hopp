@@ -2,7 +2,7 @@
 
 ## Scope
 
-This directory contains the Rust screen capture and remote control engine (`hopp_core`) plus supporting crates (`socket_lib`, `sentry_utils`).
+This directory contains the Rust screen capture and remote control engine (`hopp_core`) plus its supporting crate `socket_lib`.
 
 ## Key Commands
 
@@ -41,12 +41,11 @@ This directory contains the Rust screen capture and remote control engine (`hopp
 - Main event loop is driven by `winit`; rendering uses `wgpu`.
 - `RoomService` runs an async Tokio runtime managing a LiveKit/WebRTC room for media and data channels.
 - Two roles: **Sharer** (captures screen, forwards remote input) and **Controller** (renders remote frames, sends input).
-- CLI args: `--textures-path`, `--sentry-dsn`, `--socket-path`.
+- CLI args: `--socket-path`.
 
 ## Supporting Crates
 
 - `socket_lib` — IPC layer between the Mac app and the core process (Unix sockets on macOS/Linux, TCP on Windows). Defines all message types exchanged between the two processes.
-- `sentry_utils` — Error reporting and telemetry via Sentry.
 
 ## Key Types
 

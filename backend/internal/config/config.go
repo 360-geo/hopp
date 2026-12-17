@@ -62,16 +62,9 @@ type Config struct {
 		DSN      string
 		RedisURI string
 	}
-	Telegram struct {
-		BotToken string
-		ChatID   string
-	}
 	Resend struct {
 		APIKey        string
 		DefaultSender string
-	}
-	Sentry struct {
-		DSN string
 	}
 	Stripe struct {
 		SecretKey         string
@@ -190,16 +183,11 @@ func Load() (*Config, error) {
 	c.SlackApp.SigningSecret = os.Getenv("SLACK_SIGNING_SECRET")
 	c.SlackApp.TokenEncryptionKey = os.Getenv("SLACK_TOKEN_ENCRYPTION_KEY")
 
-	c.Telegram.BotToken = os.Getenv("TELEGRAM_BOT_TOKEN")
-	c.Telegram.ChatID = os.Getenv("TELEGRAM_CHAT_ID")
-
 	c.Resend.APIKey = os.Getenv("RESEND_API_KEY")
 	c.Resend.DefaultSender = os.Getenv("RESEND_DEFAULT_SENDER")
 	if c.Resend.DefaultSender == "" {
-		c.Resend.DefaultSender = "noreply@gethopp.app"
+		c.Resend.DefaultSender = "noreply@" + c.Server.DeployDomain
 	}
-
-	c.Sentry.DSN = os.Getenv("SENTRY_DSN")
 
 	// Stripe configuration
 	c.Stripe.SecretKey = os.Getenv("STRIPE_SECRET_KEY")

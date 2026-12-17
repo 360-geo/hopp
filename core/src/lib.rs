@@ -95,7 +95,7 @@ use overlay_window::OverlayWindow;
 use room_service::RoomService;
 use socket_lib::{
     CallStartMessage, CameraStartMessage, Content, ContentType, Message, ScreenShareMessage,
-    ScreenSharePickerMode, ScreenShareResolution, SentryMetadata, SocketSender,
+    ScreenSharePickerMode, ScreenShareResolution, SocketSender,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -1606,7 +1606,6 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                 let start_camera_on_call = call_start.start_camera_on_call.unwrap_or(false);
                 if let Err(e) = self.audio_player.start() {
                     log::error!("Failed to start audio player: {e}");
-                    sentry_utils::upload_logs_event(format!("Failed to start audio player: {e}"));
                     if let Err(e) = self
                         .socket
                         .send(Message::CallStartResult(Err(e.to_string())))
@@ -1811,8 +1810,6 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                 if let Err(e) = self.socket.send(Message::CallEnded) {
                     log::error!("user_event: Error sending CallEnded: {e:?}");
                 }
-
-                sentry_utils::upload_logs_event("Ending call".to_string());
             }
             UserEvent::ScreenShare(data) => {
                 log::debug!("user_event: Screen share: {data:?}");
@@ -1828,7 +1825,6 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                     Ok(_) => Ok(()),
                     Err(e) => {
                         log::error!("user_event: Screen share failed: {e:?}");
-                        sentry_utils::upload_logs_event("Screen share failed".to_string());
                         Err(e.to_string())
                     }
                 };
@@ -2077,10 +2073,6 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                         screensharing_window.set_local_participant_in_control(in_control);
                     }
                 }
-            }
-            UserEvent::SentryMetadata(sentry_metadata) => {
-                log::debug!("user_event: Sentry metadata: {sentry_metadata:?}");
-                sentry_utils::init_metadata(sentry_metadata.user_id, sentry_metadata.app_version);
             }
             UserEvent::AddToClipboard(add_to_clipboard_data, requester_identity) => {
                 log::info!("user_event: Add to clipboard: {add_to_clipboard_data:?}");
@@ -2362,10 +2354,6 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
             UserEvent::SetScreenSharePickerMode(mode) => {
                 log::info!("user_event: SetScreenSharePickerMode({mode:?})");
                 self.screen_share_picker_mode = mode;
-            }
-            UserEvent::SetTelemetryEnabled(enabled) => {
-                log::info!("user_event: SetTelemetryEnabled({enabled})");
-                sentry_utils::set_telemetry_enabled(enabled);
             }
             UserEvent::SetDockIconWhileViewing(show) => {
                 log::info!("user_event: SetDockIconWhileViewing({show})");
@@ -2727,7 +2715,7 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                     log::error!("user_event: Error sending BringWindowsToFrontResult: {e:?}");
                 }
             }
-            // TODO(@konsalex): We need to rethink how to tackle this,
+            // TODO: We need to rethink how to tackle this,
             // as a new-joiner in a Room will not have access to this
             UserEvent::SharerControlEnabled(enabled) => {
                 if let Some(screensharing_window) = &mut self.screensharing_window {
@@ -3517,7 +3505,6 @@ pub enum UserEvent {
     ControllerTakesScreenShare,
     ParticipantInControl(String),
     LocalParticipantInControl(bool),
-    SentryMetadata(SentryMetadata),
     AddToClipboard(room_service::AddToClipboardData, String),
     PasteFromClipboard(room_service::PasteFromClipboardData),
     SetClipboard(room_service::ClipboardDataPayload),
@@ -3590,7 +3577,6 @@ pub enum UserEvent {
     SetNoiseSuppression(bool),
     SetScreenShareResolution(ScreenShareResolution),
     SetScreenSharePickerMode(ScreenSharePickerMode),
-    SetTelemetryEnabled(bool),
     SetDockIconWhileViewing(bool),
     CreateRoomResult(Result<Vec<socket_lib::CoreParticipantState>, String>),
     ExitRequested,
@@ -3751,9 +3737,6 @@ impl RenderEventLoop {
                     Message::SetScreenSharePickerMode(mode) => {
                         UserEvent::SetScreenSharePickerMode(mode)
                     }
-                    Message::SetTelemetryEnabled(enabled) => {
-                        UserEvent::SetTelemetryEnabled(enabled)
-                    }
                     Message::SetDockIconWhileViewing(show) => {
                         UserEvent::SetDockIconWhileViewing(show)
                     }
@@ -3765,9 +3748,6 @@ impl RenderEventLoop {
                         continue;
                     }
                     Message::LivekitServerUrl(url) => UserEvent::LivekitServerUrl(url),
-                    Message::SentryMetadata(sentry_metadata) => {
-                        UserEvent::SentryMetadata(sentry_metadata)
-                    }
                     _ => {
                         log::error!("RenderEventLoop::run Unknown message: {message:?}");
                         continue;

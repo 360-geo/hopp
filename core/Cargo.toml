@@ -88,7 +88,6 @@ ndarray = "0.15"
 tract-core = "=0.21.4"
 tract-onnx = "=0.21.4"
 socket_lib = { path = "socket_lib" }
-sentry_utils = { path = "sentry_utils" }
 thiserror = "2.0.12"
 sysinfo = "0.35.2"
 resvg = "0.45.1"

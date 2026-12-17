@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -120,7 +120,8 @@ struct InboundState {
     started_at: Instant,
     previous: InboundSample,
     stall_samples: u8,
-    window: VecDeque<(Instant, u64, u64, u64, f64)>,
+    /// When, and the frames decoded and dropped and seconds frozen by then.
+    window: VecDeque<(Instant, u64, u64, f64)>,
 }
 
 struct OutboundState {
@@ -131,16 +132,9 @@ struct OutboundState {
     limitation_reason: String,
 }
 
-struct HealthEvent {
-    issue: &'static str,
-    tags: BTreeMap<String, String>,
-    metrics: BTreeMap<String, String>,
-}
-
 struct HealthMonitor {
     inbound: Option<InboundState>,
     outbound: Option<OutboundState>,
-    reported: HashSet<&'static str>,
     summary: VideoHealthSummary,
 }
 
@@ -149,7 +143,6 @@ impl HealthMonitor {
         Self {
             inbound: None,
             outbound: None,
-            reported: HashSet::new(),
             summary: VideoHealthSummary {
                 started_at: Some(Instant::now()),
                 ..Default::default()
@@ -163,20 +156,19 @@ impl HealthMonitor {
         outbound: Option<OutboundSample>,
         now: Instant,
     ) {
-        let mut events = Vec::new();
+        let mut issues = Vec::new();
         match inbound {
-            Some(sample) => self.update_inbound(sample, now, &mut events),
+            Some(sample) => self.update_inbound(sample, now, &mut issues),
             None => self.inbound = None,
         }
         match outbound {
-            Some(sample) => self.update_outbound(sample, now, &mut events),
+            Some(sample) => self.update_outbound(sample, now, &mut issues),
             None => self.outbound = None,
         }
 
-        for event in events {
-            if self.reported.insert(event.issue) {
-                self.summary.alerts.insert(event.issue.to_string());
-                sentry_utils::video_quality_event(event.issue, event.tags, event.metrics);
+        for issue in issues {
+            if self.summary.alerts.insert(issue.to_string()) {
+                log::warn!("Screen share quality: {issue}");
             }
         }
     }
@@ -185,7 +177,7 @@ impl HealthMonitor {
         &mut self,
         sample: InboundSample,
         now: Instant,
-        events: &mut Vec<HealthEvent>,
+        issues: &mut Vec<&'static str>,
     ) {
         let needs_reset = self
             .inbound
@@ -211,7 +203,6 @@ impl HealthMonitor {
                 stall_samples: 0,
                 window: VecDeque::from([(
                     now,
-                    sample.frames_received,
                     sample.frames_decoded,
                     sample.frames_dropped,
                     sample.freeze_duration,
@@ -237,7 +228,6 @@ impl HealthMonitor {
             state.window.clear();
             state.window.push_back((
                 now,
-                sample.frames_received,
                 sample.frames_decoded,
                 sample.frames_dropped,
                 sample.freeze_duration,
@@ -258,7 +248,6 @@ impl HealthMonitor {
 
         state.window.push_back((
             now,
-            sample.frames_received,
             sample.frames_decoded,
             sample.frames_dropped,
             sample.freeze_duration,
@@ -270,33 +259,18 @@ impl HealthMonitor {
         }
 
         if state.stall_samples >= STALL_SAMPLES {
-            events.push(inbound_event(
-                "decoder_stalled",
-                &sample,
-                received,
-                decoded,
-                dropped,
-                freeze_duration,
-            ));
+            issues.push("decoder_stalled");
         }
         if let (Some(first), Some(last)) = (state.window.front(), state.window.back()) {
             if last.0.duration_since(first.0) >= QUALITY_WINDOW {
-                let window_received = last.1.saturating_sub(first.1);
-                let window_decoded = last.2.saturating_sub(first.2);
-                let window_dropped = last.3.saturating_sub(first.3);
+                let window_decoded = last.1.saturating_sub(first.1);
+                let window_dropped = last.2.saturating_sub(first.2);
                 let window_total = window_decoded + window_dropped;
-                let window_freeze = (last.4 - first.4).max(0.0);
+                let window_freeze = (last.3 - first.3).max(0.0);
                 let high_drops = window_total >= MIN_DROP_FRAMES
                     && window_dropped as f64 / window_total as f64 >= MAX_DROP_RATIO;
                 if window_freeze >= MIN_FREEZE_DURATION || high_drops {
-                    events.push(inbound_event(
-                        "decoder_quality_degraded",
-                        &sample,
-                        window_received,
-                        window_decoded,
-                        window_dropped,
-                        window_freeze,
-                    ));
+                    issues.push("decoder_quality_degraded");
                 }
             }
         }
@@ -308,7 +282,7 @@ impl HealthMonitor {
         &mut self,
         sample: OutboundSample,
         now: Instant,
-        events: &mut Vec<HealthEvent>,
+        issues: &mut Vec<&'static str>,
     ) {
         let needs_reset = self
             .outbound
@@ -377,15 +351,10 @@ impl HealthMonitor {
         }
 
         if state.stall_samples >= STALL_SAMPLES {
-            events.push(outbound_event("encoder_stalled", &sample, source, encoded));
+            issues.push("encoder_stalled");
         }
         if state.limitation_samples >= LIMIT_SAMPLES {
-            events.push(outbound_event(
-                "encoder_quality_limited",
-                &sample,
-                source,
-                encoded,
-            ));
+            issues.push("encoder_quality_limited");
         }
 
         state.previous = sample;
@@ -412,65 +381,6 @@ impl HealthMonitor {
                 .quality_limitation_reasons
                 .insert(sample.quality_reason.clone());
         }
-    }
-}
-
-fn inbound_event(
-    issue: &'static str,
-    sample: &InboundSample,
-    received: u64,
-    decoded: u64,
-    dropped: u64,
-    freeze_duration: f64,
-) -> HealthEvent {
-    let tags = BTreeMap::from([
-        ("component".to_string(), "livekit".to_string()),
-        ("media".to_string(), "screen_share".to_string()),
-        ("direction".to_string(), "inbound".to_string()),
-        ("codec".to_string(), sample.codec.clone()),
-        ("decoder".to_string(), sample.decoder.clone()),
-    ]);
-    let metrics = BTreeMap::from([
-        ("frames_received_delta".to_string(), received.to_string()),
-        ("frames_decoded_delta".to_string(), decoded.to_string()),
-        ("frames_dropped_delta".to_string(), dropped.to_string()),
-        (
-            "freeze_duration_delta_s".to_string(),
-            format!("{freeze_duration:.3}"),
-        ),
-    ]);
-    HealthEvent {
-        issue,
-        tags,
-        metrics,
-    }
-}
-
-fn outbound_event(
-    issue: &'static str,
-    sample: &OutboundSample,
-    source: u64,
-    encoded: u64,
-) -> HealthEvent {
-    let tags = BTreeMap::from([
-        ("component".to_string(), "livekit".to_string()),
-        ("media".to_string(), "screen_share".to_string()),
-        ("direction".to_string(), "outbound".to_string()),
-        ("codec".to_string(), sample.codec.clone()),
-        ("encoder".to_string(), sample.encoder.clone()),
-        (
-            "limitation_reason".to_string(),
-            sample.quality_reason.clone(),
-        ),
-    ]);
-    let metrics = BTreeMap::from([
-        ("source_frames_delta".to_string(), source.to_string()),
-        ("frames_encoded_delta".to_string(), encoded.to_string()),
-    ]);
-    HealthEvent {
-        issue,
-        tags,
-        metrics,
     }
 }
 
