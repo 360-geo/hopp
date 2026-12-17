@@ -130,6 +130,8 @@ const SOCKET_MESSAGE_TIMEOUT_SECONDS: u64 = 300;
 const SOCKET_MESSAGE_TIMEOUT_SECONDS: u64 = 30;
 const STREAM_FAILURE_EXIT_CODE: i32 = 2;
 const HANG_PROTECTION_EXIT_CODE: i32 = 3;
+/// Leaving a call hung. Hopp starts us again at once (`MacModel.coreExited`).
+const LEAVE_STUCK_EXIT_CODE: i32 = 4;
 const HANG_PROTECTION_INTERVAL_SECONDS: u64 = 30;
 const WINDOW_LIST_REFRESH_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -1728,8 +1730,23 @@ impl<'a> ApplicationHandler<UserEvent> for Application<'a> {
                         {
                             error!("user_event: Error sending RoomConnectionFailed: {e:?}");
                         }
+                        // Hopp thinks we're in the call until CallEnded.
+                        let _ = self.event_loop_proxy.send_event(UserEvent::CallEnd);
                     }
                 }
+            }
+            UserEvent::RemovedFromCall => {
+                if let Err(e) = self.socket.send(Message::RemovedFromCall) {
+                    error!("user_event: Error sending RemovedFromCall: {e:?}");
+                }
+                let _ = self.event_loop_proxy.send_event(UserEvent::CallEnd);
+            }
+            UserEvent::CallConnectionLost => {
+                let reason = "the connection was lost".to_string();
+                if let Err(e) = self.socket.send(Message::RoomConnectionFailed(reason)) {
+                    error!("user_event: Error sending RoomConnectionFailed: {e:?}");
+                }
+                let _ = self.event_loop_proxy.send_event(UserEvent::CallEnd);
             }
             UserEvent::CallMovedElsewhere => {
                 log::info!("user_event: the call continues on another of our devices");
@@ -3479,6 +3496,10 @@ pub enum UserEvent {
     CallEnd,
     /// Our other device joined the call with our identity, so LiveKit dropped us.
     CallMovedElsewhere,
+    /// A teammate removed us from the call.
+    RemovedFromCall,
+    /// LiveKit gave up on the connection, after trying to reconnect.
+    CallConnectionLost,
     ScreenShare(ScreenShareMessage),
     StopScreenShare,
     RequestRedraw,

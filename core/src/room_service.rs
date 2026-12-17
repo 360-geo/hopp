@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -22,7 +23,7 @@ use tokio::sync::{mpsc, oneshot, Mutex};
 use winit::event_loop::EventLoopProxy;
 
 use crate::snapshot_sender::SnapshotSender;
-use crate::{audio, ParticipantData, UserEvent};
+use crate::{audio, ParticipantData, UserEvent, LEAVE_STUCK_EXIT_CODE};
 
 // Constants for magic values
 const TOPIC_SHARER_LOCATION: &str = "participant_location";
@@ -40,6 +41,8 @@ const CAMERA_MAX_FRAMERATE: f64 = 30.0;
 // Bitrate constants (in bits per second)
 const AV1_BITRATE_DEFAULT: u64 = 5_000_000; // 5 Mbps
 const H264_BITRATE_DEFAULT: u64 = 12_000_000; // 12 Mbps
+/// How long leaving a room may take.
+const LEAVE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct NormalizedRect {
@@ -157,7 +160,10 @@ enum RoomServiceCommand {
     CreateRoom(CreateRoomParams),
     PublishCursorPosition(f64, f64, bool),
     PublishControllerCursorEnabled(bool),
-    DestroyRoom,
+    /// `done` is dropped or told once we're out of the room.
+    DestroyRoom {
+        done: std::sync::mpsc::Sender<()>,
+    },
     TickResponse(u128),
     PublishParticipantInControl(String),
     PublishDrawStart(DrawPathPoint),
@@ -181,7 +187,9 @@ enum RoomServiceCommand {
     PublishClipboardData(ClipboardDataPayload),
     PublishClickAnimation(ClientPoint),
     PublishLink(String),
-    PublishAppVeilSnapshot { force: bool },
+    PublishAppVeilSnapshot {
+        force: bool,
+    },
 }
 
 impl std::fmt::Debug for RoomServiceCommand {
@@ -192,7 +200,7 @@ impl std::fmt::Debug for RoomServiceCommand {
             Self::PublishControllerCursorEnabled(v) => {
                 write!(f, "PublishControllerCursorEnabled({v})")
             }
-            Self::DestroyRoom => write!(f, "DestroyRoom"),
+            Self::DestroyRoom { .. } => write!(f, "DestroyRoom"),
             Self::TickResponse(v) => write!(f, "TickResponse({v})"),
             Self::PublishParticipantInControl(v) => {
                 write!(f, "PublishParticipantInControl({v})")
@@ -268,6 +276,18 @@ pub(crate) struct RoomServiceInner {
 }
 
 impl RoomServiceInner {
+    /// Marks the participants whose microphone is on but doesn't reach us.
+    pub(crate) fn set_audio_stalled(&self, stalled: &HashMap<String, bool>) {
+        for (identity, stalled) in stalled {
+            update_participant(
+                &self.participants,
+                &self.snapshot_sender,
+                identity,
+                |info| info.set_audio_stalled(*stalled),
+            );
+        }
+    }
+
     async fn clear(&self) {
         {
             let mut inner_room = self.room.lock().await;
@@ -347,6 +367,35 @@ fn insert_participant_if_absent(
         ParticipantInfo::from_remote_participant(remote_participant),
     );
     true
+}
+
+/// Changes how a participant's connection is doing, and tells Hopp when that
+/// makes a difference.
+fn update_participant(
+    participants: &std::sync::RwLock<HashMap<String, ParticipantInfo>>,
+    snapshot_sender: &SnapshotSender,
+    identity: &str,
+    change: impl FnOnce(&mut ParticipantInfo),
+) {
+    let changed = {
+        let mut participants = participants.write().unwrap();
+        let Some(info) = participants.get_mut(identity) else {
+            return;
+        };
+        let before = info.bad_connection();
+        change(info);
+        info.bad_connection() != before
+    };
+    if changed {
+        snapshot_sender.send_participants_snapshot();
+    }
+}
+
+/// Asks LiveKit for a track, unless we already did.
+fn subscribe_to(publication: &livekit::publication::RemoteTrackPublication) {
+    if !publication.is_desired() {
+        publication.set_subscribed(true);
+    }
 }
 
 /// Iterates over the remote participants in the room and inserts them into the
@@ -496,6 +545,10 @@ impl RoomService {
     }
 
     /// Destroys the current room connection.
+    ///
+    /// Leaving must not hang: we'd stay in the call for everyone else, and
+    /// the next call would wait behind it. When it isn't done in time the
+    /// process exits, which closes the connection, and Hopp starts it again.
     pub fn destroy_room(&self) {
         log::info!("destroy_room");
         if let Ok(summary) = self.inner.video_health_summary.lock() {
@@ -509,12 +562,20 @@ impl RoomService {
             guard.clear();
         }
 
+        let (done, is_done) = std::sync::mpsc::channel();
         let res = self
             .service_command_tx
-            .send(RoomServiceCommand::DestroyRoom);
+            .send(RoomServiceCommand::DestroyRoom { done });
         if let Err(e) = res {
             log::error!("destroy_room: Failed to send command: {e:?}");
+            return;
         }
+        std::thread::spawn(move || {
+            if is_done.recv_timeout(LEAVE_TIMEOUT) == Err(RecvTimeoutError::Timeout) {
+                log::error!("destroy_room: still in the room after {LEAVE_TIMEOUT:?}, exiting");
+                std::process::exit(LEAVE_STUCK_EXIT_CODE);
+            }
+        });
     }
 
     /// Retrieves the native video source buffer for screen sharing.
@@ -1028,6 +1089,11 @@ async fn room_service_commands(
                 let connect_fut = tokio::time::timeout(Duration::from_secs(30), async {
                     let mut room_options = RoomOptions::default();
                     room_options.dynacast = true;
+                    // We subscribe ourselves (`subscribe_to`), to everything
+                    // but our own screen share. Subscribing to that and
+                    // unsubscribing again makes LiveKit renegotiate forever,
+                    // or fail the connection.
+                    room_options.auto_subscribe = false;
                     let (room, rx) = Room::connect(&url, &token, room_options)
                         .await
                         .map_err(|e| format!("{e:?}"))?;
@@ -1318,13 +1384,12 @@ async fn room_service_commands(
                         String::new()
                     }
                 };
-                if !video_participant_identity.is_empty() {
-                    for (_, participant) in room.remote_participants() {
-                        if participant.identity().as_str() == video_participant_identity {
-                            for (_, publication) in participant.track_publications() {
-                                publication.set_subscribed(false);
-                            }
-                        }
+                for (_, participant) in room.remote_participants() {
+                    if participant.identity().as_str() == video_participant_identity {
+                        continue;
+                    }
+                    for (_, publication) in participant.track_publications() {
+                        subscribe_to(&publication);
                     }
                 }
                 log::info!(
@@ -1364,7 +1429,7 @@ async fn room_service_commands(
                     log::info!("room_service_commands: Spawned video_room event drainer");
                 }
             }
-            RoomServiceCommand::DestroyRoom => {
+            RoomServiceCommand::DestroyRoom { done } => {
                 if let Some(task) = stats_task.take() {
                     task.abort();
                 }
@@ -1401,6 +1466,7 @@ async fn room_service_commands(
                 }
 
                 inner.clear().await;
+                let _ = done.send(());
             }
             RoomServiceCommand::PublishCursorPosition(x, y, _pointer) => {
                 let now = Instant::now();
@@ -2677,9 +2743,9 @@ async fn handle_room_events(ctx: RoomEventContext) {
                 participant,
             } => {
                 if participant.identity().as_str() == video_participant_identity {
-                    publication.set_subscribed(false);
                     continue;
                 }
+                subscribe_to(&publication);
                 log::info!(
                     "handle_room_events: Track published: {} ({:?}) from {}",
                     publication.name(),
@@ -2901,12 +2967,6 @@ async fn handle_room_events(ctx: RoomEventContext) {
                 );
 
                 let participant_identity = participant.identity().as_str().to_string();
-
-                if participant_identity == video_participant_identity {
-                    publication.set_subscribed(false);
-                    log::debug!("handle_room_events: Unsubscribed from video participant track");
-                    continue;
-                }
 
                 if insert_participant_if_absent(&participants, &participant_identity, &participant)
                 {
@@ -3145,11 +3205,32 @@ async fn handle_room_events(ctx: RoomEventContext) {
             RoomEvent::ConnectionQualityChanged {
                 quality,
                 participant,
-            } if participant.identity().as_str() == user_identity => {
-                log::info!("Connection quality changed: {:?}", quality);
-                *connection_quality.lock().unwrap() = Some(quality);
+            } => {
+                let identity = participant.identity().as_str().to_string();
+                log::info!("Connection quality changed: {quality:?} for {identity}");
+                let is_local = identity == user_identity;
+                if is_local {
+                    *connection_quality.lock().unwrap() = Some(quality);
+                }
+                let poor = matches!(quality, ConnectionQuality::Poor | ConnectionQuality::Lost);
+                update_participant(
+                    &participants,
+                    &snapshot_sender,
+                    if is_local { "local" } else { &identity },
+                    |info| info.set_poor_quality(poor),
+                );
+            }
+            RoomEvent::Reconnecting => {
+                log::warn!("handle_room_events: reconnecting to the call");
+                update_participant(&participants, &snapshot_sender, "local", |info| {
+                    info.set_reconnecting(true)
+                });
             }
             RoomEvent::Reconnected => {
+                log::info!("handle_room_events: reconnected to the call");
+                update_participant(&participants, &snapshot_sender, "local", |info| {
+                    info.set_reconnecting(false)
+                });
                 let _ = service_command_tx
                     .send(RoomServiceCommand::PublishAppVeilSnapshot { force: true });
             }
@@ -3160,6 +3241,20 @@ async fn handle_room_events(ctx: RoomEventContext) {
             } => {
                 log::info!("handle_room_events: the call moved to another device");
                 let _ = event_loop_proxy.send_event(UserEvent::CallMovedElsewhere);
+            }
+            // We hung up.
+            RoomEvent::Disconnected {
+                reason: livekit::DisconnectReason::ClientInitiated,
+            } => {}
+            RoomEvent::Disconnected {
+                reason: livekit::DisconnectReason::ParticipantRemoved,
+            } => {
+                log::info!("handle_room_events: a teammate removed us from the call");
+                let _ = event_loop_proxy.send_event(UserEvent::RemovedFromCall);
+            }
+            RoomEvent::Disconnected { reason } => {
+                log::error!("handle_room_events: lost the connection to the call: {reason:?}");
+                let _ = event_loop_proxy.send_event(UserEvent::CallConnectionLost);
             }
             _ => {}
         }

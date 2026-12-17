@@ -573,6 +573,58 @@ impl<Message> canvas::Program<Message> for AppVeilOverlay<'_> {
     }
 }
 
+/// Over the shared screen while no frames of it come in: a spinner, so a frozen
+/// picture doesn't pass for a screen that stands still.
+struct StalledOverlay;
+
+const SPINNER_SPOKES: u128 = 12;
+
+/// The opacity of a spinner's spoke, `elapsed_ms` after it began: the leading
+/// one is brightest, and they fade out behind it. It moves on with each
+/// redraw.
+fn spinner_spoke_alpha(spoke: u128, elapsed_ms: u128) -> f32 {
+    let leading = elapsed_ms / REDRAW_INTERVAL.as_millis() % SPINNER_SPOKES;
+    let behind = (leading + SPINNER_SPOKES - spoke) % SPINNER_SPOKES;
+    1.0 - 0.8 * behind as f32 / (SPINNER_SPOKES - 1) as f32
+}
+
+impl<Message> canvas::Program<Message> for StalledOverlay {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &iced::Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        let scrim = canvas::Path::rounded_rectangle(Point::ORIGIN, bounds.size(), 12.0.into());
+        frame.fill(&scrim, Color::from_rgba(0.0, 0.0, 0.0, 0.45));
+
+        let elapsed_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_millis());
+        frame.translate(Vector::new(bounds.width / 2.0, bounds.height / 2.0));
+        for spoke in 0..SPINNER_SPOKES {
+            let angle = spoke as f32 / SPINNER_SPOKES as f32 * std::f32::consts::TAU;
+            let (x, y) = (angle.sin(), -angle.cos());
+            frame.stroke(
+                &canvas::Path::line(Point::new(x * 9.0, y * 9.0), Point::new(x * 17.0, y * 17.0)),
+                canvas::Stroke::default()
+                    .with_width(3.0)
+                    .with_line_cap(canvas::LineCap::Round)
+                    .with_color(Color {
+                        a: spinner_spoke_alpha(spoke, elapsed_ms),
+                        ..Color::WHITE
+                    }),
+            );
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
 // ── ScreensharingWindow ─────────────────────────────────────────────────────
 
 pub struct ScreensharingWindow {
@@ -2058,10 +2110,21 @@ impl ScreensharingWindow {
             Space::new().into()
         };
 
+        let stalled_overlay: iced::Element<'a, ScreensharingMessage, Theme, iced::Renderer> =
+            if screen_share_buffer.is_inactive() {
+                canvas(StalledOverlay)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .into()
+            } else {
+                Space::new().into()
+            };
+
         let layered_content = stack![
             video_content,
             app_veil_overlay,
             canvas_overlay,
+            stalled_overlay,
             remote_control_disabled_label
         ];
 
@@ -2438,6 +2501,20 @@ impl Drop for ScreensharingWindow {
     fn drop(&mut self) {
         let _ = self.redraw_tx.send(RedrawCommand::Stop);
         self.redraw_thread.take();
+    }
+}
+
+#[cfg(test)]
+mod stalled_tests {
+    use super::*;
+
+    #[test]
+    fn the_spinner_turns_clockwise_with_a_fading_tail() {
+        assert_eq!(spinner_spoke_alpha(0, 0), 1.0);
+        assert!(spinner_spoke_alpha(11, 0) > spinner_spoke_alpha(10, 0));
+        assert!((spinner_spoke_alpha(1, 0) - 0.2).abs() < 0.001);
+        assert_eq!(spinner_spoke_alpha(1, 100), 1.0);
+        assert_eq!(spinner_spoke_alpha(0, 1_200), 1.0);
     }
 }
 

@@ -193,6 +193,9 @@ pub struct CoreParticipantState {
     pub muted: bool,
     pub has_camera: bool,
     pub is_screensharing: bool,
+    /// The call with them (or, for ourselves, with everyone) suffers from the
+    /// connection.
+    pub bad_connection: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -284,6 +287,9 @@ pub enum Message {
     /// We joined this call from another device (the phone), which took it
     /// over: the call ends here without hanging up. `CallEnded` follows.
     CallMovedElsewhere,
+    /// A teammate removed us from the call. `CallEnded` follows.
+    RemovedFromCall,
+    /// Joining failed, or the connection was lost. `CallEnded` follows.
     RoomConnectionFailed(String),
     /// App Veil could not be initialized; protected apps may be visible while sharing.
     AppVeilFailed(String),

@@ -12,6 +12,12 @@ pub struct ParticipantInfo {
     camera_buffers: Arc<VideoBufferManager>,
     audio_handle: Option<AudioTrackHandle>,
     camera_stop_tx: Option<mpsc::UnboundedSender<()>>,
+    /// LiveKit rates their connection poor or lost.
+    poor_quality: bool,
+    /// Their microphone is on, but nothing of it reaches us.
+    audio_stalled: bool,
+    /// Only for the local participant: LiveKit is reconnecting us.
+    reconnecting: bool,
 }
 
 impl std::fmt::Debug for ParticipantInfo {
@@ -34,6 +40,9 @@ impl ParticipantInfo {
             camera_buffers: Arc::new(VideoBufferManager::default()),
             audio_handle: None,
             camera_stop_tx: None,
+            poor_quality: false,
+            audio_stalled: false,
+            reconnecting: false,
         }
     }
 
@@ -80,6 +89,23 @@ impl ParticipantInfo {
 
     pub fn set_is_screensharing(&mut self, is_screensharing: bool) {
         self.is_screensharing = is_screensharing;
+    }
+
+    /// The call with them suffers from the connection.
+    pub fn bad_connection(&self) -> bool {
+        self.poor_quality || self.audio_stalled || self.reconnecting
+    }
+
+    pub fn set_poor_quality(&mut self, poor_quality: bool) {
+        self.poor_quality = poor_quality;
+    }
+
+    pub fn set_audio_stalled(&mut self, audio_stalled: bool) {
+        self.audio_stalled = audio_stalled;
+    }
+
+    pub fn set_reconnecting(&mut self, reconnecting: bool) {
+        self.reconnecting = reconnecting;
     }
 
     pub fn camera_buffers(&self) -> Arc<VideoBufferManager> {

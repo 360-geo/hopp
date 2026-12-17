@@ -15,6 +15,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc, Arc, Mutex,
 };
+use std::time::{Duration, Instant};
 
 use super::CapturerError;
 use crate::app_veil_state::{AppVeilState, TrackedApplication};
@@ -59,8 +60,13 @@ pub enum StreamRuntimeMessage {
     UserStoppedCapture,
 }
 
+/// How often a screen that stands still is sent again.
+const KEEPALIVE_INTERVAL: Duration = Duration::from_millis(250);
+
 struct StreamBuffer {
     video_frame: VideoFrame<NV12Buffer>,
+    /// When `video_frame` was last sent; `None` before there's one.
+    sent_at: Option<Instant>,
 }
 
 impl StreamBuffer {
@@ -71,8 +77,40 @@ impl StreamBuffer {
             timestamp_us: 0,
             frame_metadata: None,
         };
-        StreamBuffer { video_frame }
+        StreamBuffer {
+            video_frame,
+            sent_at: None,
+        }
     }
+
+    fn send(&mut self, buffer_source: &NativeVideoSource, capture_start: Instant) {
+        self.video_frame.timestamp_us = capture_start.elapsed().as_micros() as i64;
+        buffer_source.capture_frame(&self.video_frame);
+        self.sent_at = Some(Instant::now());
+    }
+}
+
+/// Sends the last frame again while the screen stands still, until the
+/// returned sender is dropped. ScreenCaptureKit delivers changes only, and a
+/// viewer who gets no frames for a second sees that as a broken connection.
+fn start_keepalive(
+    stream_buffer: Arc<Mutex<StreamBuffer>>,
+    buffer_source: NativeVideoSource,
+    capture_start: Instant,
+) -> mpsc::Sender<()> {
+    let (keepalive, stopped) = mpsc::channel();
+    std::thread::spawn(move || {
+        while stopped.recv_timeout(KEEPALIVE_INTERVAL) == Err(mpsc::RecvTimeoutError::Timeout) {
+            let mut stream_buffer = stream_buffer.lock().unwrap();
+            if stream_buffer
+                .sent_at
+                .is_some_and(|sent_at| sent_at.elapsed() >= KEEPALIVE_INTERVAL)
+            {
+                stream_buffer.send(&buffer_source, capture_start);
+            }
+        }
+    });
+    keepalive
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,6 +190,8 @@ fn nv12_crop_rect(
 
 pub struct Stream {
     sc_stream: Option<SCStream>,
+    /// Runs along with `sc_stream`; see `start_keepalive`.
+    keepalive: Option<mpsc::Sender<()>>,
     permanent_error_tx: mpsc::Sender<StreamRuntimeMessage>,
     stream_buffer: Arc<Mutex<StreamBuffer>>,
     buffer_source: NativeVideoSource,
@@ -231,6 +271,7 @@ impl Stream {
     ) -> Result<Self, CapturerError> {
         Ok(Stream {
             sc_stream: None,
+            keepalive: None,
             permanent_error_tx: tx,
             stream_buffer: Arc::new(Mutex::new(StreamBuffer::new(1, 1))),
             buffer_source,
@@ -418,7 +459,7 @@ impl Stream {
         let output_extent = self.output_extent.clone();
         let stream_resolution = self.stream_resolution;
         let resize_target = Arc::new(Mutex::new((stream_width, stream_height)));
-        let capture_start = std::time::Instant::now();
+        let capture_start = Instant::now();
 
         let handler = move |sample: CMSampleBuffer, of_type: SCStreamOutputType| {
             if !matches!(of_type, SCStreamOutputType::Screen) {
@@ -572,8 +613,7 @@ impl Stream {
                     .copy_from_slice(&src_uv[src_off..src_off + crop.width]);
             }
 
-            sb.video_frame.timestamp_us = capture_start.elapsed().as_micros() as i64;
-            buffer_source.capture_frame(&sb.video_frame);
+            sb.send(&buffer_source, capture_start);
         };
 
         let mut sc_stream = SCStream::new_with_delegate(&filter, &config, delegate);
@@ -597,6 +637,11 @@ impl Stream {
         })?;
 
         self.sc_stream = Some(sc_stream);
+        self.keepalive = Some(start_keepalive(
+            self.stream_buffer.clone(),
+            self.buffer_source.clone(),
+            capture_start,
+        ));
         Ok(())
     }
 
@@ -630,6 +675,7 @@ impl Stream {
     }
 
     pub fn stop_capture(&mut self) {
+        self.keepalive = None;
         if let Some(ref stream) = self.sc_stream {
             if let Err(e) = stream.stop_capture() {
                 log::warn!("stop_capture: SCK stop error: {e}");
@@ -646,6 +692,7 @@ impl Stream {
 
         Ok(Stream {
             sc_stream: None,
+            keepalive: None,
             permanent_error_tx: self.permanent_error_tx.clone(),
             stream_buffer: self.stream_buffer.clone(),
             buffer_source: self.buffer_source.clone(),

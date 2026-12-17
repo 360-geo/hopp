@@ -54,6 +54,7 @@ impl SnapshotSender {
                         muted: info.muted(),
                         has_camera: info.camera_shared(),
                         is_screensharing: info.is_screensharing(),
+                        bad_connection: info.bad_connection(),
                     },
                 );
                 continue;
@@ -74,6 +75,7 @@ impl SnapshotSender {
                     muted: false,
                     has_camera: false,
                     is_screensharing: false,
+                    bad_connection: false,
                 }
             });
 
@@ -83,6 +85,7 @@ impl SnapshotSender {
 
             entry.has_camera = entry.has_camera || info.camera_active();
             entry.is_screensharing = entry.is_screensharing || info.is_screensharing();
+            entry.bad_connection = entry.bad_connection || info.bad_connection();
         }
 
         seen.into_values().collect()

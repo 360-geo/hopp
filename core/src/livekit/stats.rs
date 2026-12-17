@@ -14,6 +14,9 @@ const LIMIT_SAMPLES: u8 = 5;
 const MIN_DROP_FRAMES: u64 = 30;
 const MAX_DROP_RATIO: f64 = 0.20;
 const MIN_FREEZE_DURATION: f64 = 2.0;
+/// Seconds in a row without a participant's audio before it counts as stalled.
+/// A silent microphone still sends a few packets a second.
+const AUDIO_STALL_SAMPLES: u8 = 2;
 
 #[derive(Debug, Clone, Default)]
 pub struct RoomStats {
@@ -489,8 +492,69 @@ fn codec_map(stats: &[RtcStats]) -> HashMap<String, String> {
         .collect()
 }
 
+/// Finds the participants whose microphone is on but doesn't reach us.
+#[derive(Default)]
+struct AudioStallDetector {
+    /// By identity: the packets received so far, and for how many samples
+    /// that hasn't changed.
+    previous: HashMap<String, (u64, u8)>,
+}
+
+impl AudioStallDetector {
+    /// Takes the audio packets received so far per participant, `None` while
+    /// they're muted, and returns who is stalled.
+    fn update(&mut self, samples: HashMap<String, Option<u64>>) -> HashMap<String, bool> {
+        let mut stalled = HashMap::new();
+        let mut current = HashMap::new();
+        for (identity, packets) in samples {
+            let Some(packets) = packets else {
+                stalled.insert(identity, false);
+                continue;
+            };
+            let unchanged = match self.previous.get(&identity) {
+                Some((previous, unchanged)) if *previous == packets => unchanged.saturating_add(1),
+                _ => 0,
+            };
+            stalled.insert(identity.clone(), unchanged >= AUDIO_STALL_SAMPLES);
+            current.insert(identity, (packets, unchanged));
+        }
+        self.previous = current;
+        stalled
+    }
+}
+
+/// The microphone packets received so far per remote participant, `None` for
+/// who is muted. Nothing received, or not even a track yet, is 0.
+async fn audio_packets(room: &livekit::Room) -> HashMap<String, Option<u64>> {
+    let mut samples = HashMap::new();
+    for (identity, participant) in room.remote_participants() {
+        let Some(publication) = participant
+            .track_publications()
+            .into_values()
+            .find(|publication| publication.source() == TrackSource::Microphone)
+        else {
+            continue;
+        };
+        if publication.is_muted() {
+            samples.insert(identity.to_string(), None);
+            continue;
+        }
+        let mut packets = 0;
+        if let Some(livekit::track::RemoteTrack::Audio(track)) = publication.track() {
+            for stat in track.get_stats().await.unwrap_or_default() {
+                if let RtcStats::InboundRtp(inbound) = stat {
+                    packets += inbound.received.packets_received;
+                }
+            }
+        }
+        samples.insert(identity.to_string(), Some(packets));
+    }
+    samples
+}
+
 pub(crate) async fn stats_loop(inner: Arc<RoomServiceInner>) {
     let mut interval = tokio::time::interval(Duration::from_secs(1));
+    let mut audio_stalls = AudioStallDetector::default();
     let mut previous = CumulativeCounters::default();
     let mut monitor = HealthMonitor::new();
     if let Ok(mut summary) = inner.video_health_summary.lock() {
@@ -507,8 +571,10 @@ pub(crate) async fn stats_loop(inner: Arc<RoomServiceInner>) {
         let video_room_guard = inner.video_room.lock().await;
         let (counters, mut snapshot, inbound, outbound) =
             collect_stats(room, video_room_guard.as_ref()).await;
+        let audio_packets = audio_packets(room).await;
         drop(room_guard);
         drop(video_room_guard);
+        inner.set_audio_stalled(&audio_stalls.update(audio_packets));
 
         if previous.screenshare_inbound_bytes > 0 {
             snapshot.screenshare_input_bps = (counters
@@ -703,4 +769,38 @@ async fn collect_stats(
     }
 
     (counters, snapshot, inbound_sample, outbound_sample)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn samples(packets: Option<u64>) -> HashMap<String, Option<u64>> {
+        HashMap::from([("teammate".to_string(), packets)])
+    }
+
+    #[test]
+    fn audio_stalls_after_two_seconds_without_packets() {
+        let mut detector = AudioStallDetector::default();
+        let mut stalled = |packets| detector.update(samples(packets))["teammate"];
+        assert!(!stalled(Some(50)));
+        assert!(!stalled(Some(50)));
+        assert!(stalled(Some(50)));
+        assert!(!stalled(Some(53)));
+        // A new connection counts from zero again.
+        assert!(!stalled(Some(0)));
+        assert!(!stalled(Some(0)));
+        assert!(stalled(Some(0)));
+    }
+
+    #[test]
+    fn a_muted_microphone_is_not_stalled() {
+        let mut detector = AudioStallDetector::default();
+        for packets in [Some(50), Some(50), None, Some(50), Some(50)] {
+            assert!(!detector.update(samples(packets))["teammate"]);
+        }
+        assert!(detector.update(samples(Some(50)))["teammate"]);
+        assert!(detector.update(HashMap::new()).is_empty());
+        assert!(!detector.update(samples(Some(50)))["teammate"]);
+    }
 }
