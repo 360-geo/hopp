@@ -88,7 +88,7 @@ deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", rev = "7b14b8
 ndarray = "0.15"
 # DeepFilterNet needs tract 0.21.4: later 0.21 releases moved to ndarray 0.16.
 tract-core = "=0.21.4"
-tract-onnx = "=0.21.4"
+tract-onnx = "=0.23.11"
 socket_lib = { path = "socket_lib" }
 thiserror = "2.0.12"
 sysinfo = "0.35.2"
