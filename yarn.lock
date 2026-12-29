@@ -8777,16 +8777,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"ua-parser-js@npm:^2.0.3":
-  version: 2.0.9
-  resolution: "ua-parser-js@npm:2.0.9"
+"ua-parser-js@npm:^2.0.11":
+  version: 2.0.11
+  resolution: "ua-parser-js@npm:2.0.11"
   dependencies:
     detect-europe-js: "npm:^0.1.2"
     is-standalone-pwa: "npm:^0.1.1"
     ua-is-frozen: "npm:^0.1.2"
   bin:
     ua-parser-js: script/cli.js
-  checksum: 10c0/6287fb9e0d332b139bd039cbd606f909bdc3337681b7e6ec2ce9c427d1f39a040a65e03620b82bd3bc4a7d7681be70dd2fa75125fd8c72c01bd9cedb729e5683
+  checksum: 10c0/9ff450fed58690a86b461790100b0dba0d538d28e946a6a17e7e5d124b50ba0fa8de619a4be3bd7becc82dcf000d7a1f544fd60bfc8a3edb42bb07a7b7699707
   languageName: node
   linkType: hard
 
@@ -9317,7 +9317,7 @@ __metadata:
     tailwindcss-animate: "npm:^1.0.7"
     typescript: "npm:~5.7.2"
     typescript-eslint: "npm:^8.22.0"
-    ua-parser-js: "npm:^2.0.3"
+    ua-parser-js: "npm:^2.0.11"
     vite: "npm:^6.1.0"
     vite-plugin-singlefile: "npm:^2.1.0"
     vite-tsconfig-paths: "npm:^5.1.4"
